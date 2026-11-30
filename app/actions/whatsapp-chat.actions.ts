@@ -68,6 +68,8 @@ export interface WhatsAppChatThreadsPage {
   interestedCount: number;
   needsReplyCount: number;
   awaitingUserCount: number;
+  revealsToday?: number;
+  revealLimit?: number;
 }
 
 const DEFAULT_THREAD_PAGE_SIZE = 50;
@@ -581,6 +583,22 @@ export async function getWhatsAppChatThreadsAction(params?: {
       });
     }
 
+    let revealsToday = 0;
+    const REVEAL_DAILY_LIMIT = 100;
+    if (!isSuperAdmin) {
+      const presence = await prisma.staffPresence.findUnique({
+        where: { staffId: guard.session.user.id },
+        select: { revealCount: true, revealDate: true },
+      });
+      const now = new Date();
+      const sameDay =
+        presence?.revealDate &&
+        presence.revealDate.getUTCFullYear() === now.getUTCFullYear() &&
+        presence.revealDate.getUTCMonth() === now.getUTCMonth() &&
+        presence.revealDate.getUTCDate() === now.getUTCDate();
+      revealsToday = sameDay ? presence?.revealCount ?? 0 : 0;
+    }
+
     return actionSuccess({
       threads,
       page,
@@ -591,11 +609,107 @@ export async function getWhatsAppChatThreadsAction(params?: {
       interestedCount: interestedKeys.size,
       needsReplyCount: stats.needs_reply_count,
       awaitingUserCount: stats.awaiting_user_count,
+      revealsToday,
+      revealLimit: REVEAL_DAILY_LIMIT,
     });
   } catch (err) {
     console.error("[getWhatsAppChatThreadsAction] Error:", err);
     return actionError(err instanceof Error ? err.message : "Failed to load WhatsApp chat threads.");
   }
+}
+
+/**
+ * Unlock/reveal a masked WhatsApp phone number for a staff member (100/day UTC limit).
+ * Shares the daily `StaffPresence.revealCount` quota with User Directory.
+ */
+export async function revealWhatsAppChatPhoneAction(
+  phoneOrToken: string
+): Promise<ActionResult<{ allowed: boolean; phone?: string | null; reason?: string; revealsToday: number; remaining: number }>> {
+  const guard = await requireStaffOrAdmin();
+  if (guard.error || !guard.session) return actionError(guard.error ?? "Unauthorized");
+
+  const staffId = guard.session.user.id;
+  const isSuperAdmin = guard.session.user.role === "SUPER_ADMIN";
+  const normalized = resolveTargetPhone(phoneOrToken);
+  if (!normalized) return actionError("Invalid phone number.");
+
+  const REVEAL_DAILY_LIMIT = 100;
+
+  if (isSuperAdmin) {
+    return actionSuccess({
+      allowed: true,
+      phone: normalized,
+      revealsToday: 0,
+      remaining: 9999,
+    });
+  }
+
+  const now = new Date();
+  const presence = await prisma.staffPresence.findUnique({ where: { staffId } });
+
+  if (presence?.forcedOff) {
+    await prisma.staffActivityEvent.create({
+      data: {
+        staffId,
+        type: "RATE_LIMIT_HIT",
+        path: "/admin/whatsapp-chats",
+        detail: "forced_off during WhatsApp phone unlock",
+      },
+    }).catch(() => {});
+    return actionSuccess({
+      allowed: false,
+      reason: "You are locked off duty by an admin.",
+      revealsToday: 0,
+      remaining: 0,
+    });
+  }
+
+  const sameDay =
+    presence?.revealDate &&
+    presence.revealDate.getUTCFullYear() === now.getUTCFullYear() &&
+    presence.revealDate.getUTCMonth() === now.getUTCMonth() &&
+    presence.revealDate.getUTCDate() === now.getUTCDate();
+  const current = sameDay ? presence?.revealCount ?? 0 : 0;
+
+  if (current >= REVEAL_DAILY_LIMIT) {
+    await prisma.staffActivityEvent.create({
+      data: {
+        staffId,
+        type: "RATE_LIMIT_HIT",
+        path: "/admin/whatsapp-chats",
+        detail: `count=${current} on WhatsApp inbox`,
+      },
+    }).catch(() => {});
+    return actionSuccess({
+      allowed: false,
+      reason: `Daily unlock limit of ${REVEAL_DAILY_LIMIT} numbers reached. Contact Super Admin.`,
+      revealsToday: current,
+      remaining: 0,
+    });
+  }
+
+  const next = current + 1;
+  await prisma.staffPresence.upsert({
+    where: { staffId },
+    create: { staffId, dutyStatus: "ON_DUTY", revealCount: next, revealDate: now, lastSeenAt: now },
+    update: { revealCount: next, revealDate: now, lastSeenAt: now },
+  });
+
+  await prisma.staffActivityEvent.create({
+    data: {
+      staffId,
+      type: "REVEAL_CONTACT",
+      path: "/admin/whatsapp-chats",
+      detail: `Unlocked WhatsApp phone ending in ${normalized.slice(-4)} (${next}/${REVEAL_DAILY_LIMIT})`,
+    },
+  }).catch(() => {});
+
+  return actionSuccess({
+    allowed: true,
+    phone: normalized,
+    revealsToday: next,
+    remaining: Math.max(0, REVEAL_DAILY_LIMIT - next),
+  });
 }
 
 /**

@@ -26,6 +26,7 @@ import {
   Copy,
   Check,
   Lock,
+  Eye,
 } from "lucide-react";
 import {
   polishMessageWithAIAction,
@@ -37,6 +38,7 @@ import {
   sendStaffWhatsAppReplyAction,
   markWhatsAppContactAsInterestedAction,
   getEmployeeWhatsAppRepliesReportAction,
+  revealWhatsAppChatPhoneAction,
   type WhatsAppConversationSummary,
   type WhatsAppChatMessageItem,
   type WhatsAppChatContactDetails,
@@ -306,6 +308,10 @@ export function WhatsAppChatInbox() {
   const [messages, setMessages] = useState<WhatsAppChatMessageItem[]>([]);
   const [contact, setContact] = useState<WhatsAppChatContactDetails | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [revealedPhones, setRevealedPhones] = useState<Record<string, string>>({});
+  const [revealQuota, setRevealQuota] = useState<{ used: number; limit: number } | null>(null);
+  const [revealingPhone, setRevealingPhone] = useState(false);
+  const [revealError, setRevealError] = useState<string | null>(null);
 
   const lastIncomingMessage = useMemo(() => {
     const inbound = [...messages].reverse().find((m) => m.direction === "INBOUND");
@@ -411,6 +417,12 @@ export function WhatsAppChatInbox() {
         setAwaitingUserCount(res.data.awaitingUserCount);
         setTotalThreads(res.data.totalThreads);
         setTotalPages(res.data.totalPages);
+        if (typeof res.data.revealLimit === "number") {
+          setRevealQuota({
+            used: res.data.revealsToday ?? 0,
+            limit: res.data.revealLimit,
+          });
+        }
         setSelectedPhone((current) => {
           if (current && res.data!.threads.some((t) => t.phone === current)) return current;
           if (res.data!.threads.length > 0 && !mobileViewChat && activePage === 1 && !current) {
@@ -443,6 +455,7 @@ export function WhatsAppChatInbox() {
 
     let active = true;
     stickToBottomRef.current = true;
+    setRevealError(null);
     setLoadingMessages(true);
 
     getWhatsAppChatMessagesAction(selectedPhone, { limit: 350 }).then((res) => {
@@ -913,10 +926,12 @@ export function WhatsAppChatInbox() {
 
                       <div className="flex items-center gap-1.5 text-[10px] text-slate-500 mb-1">
                         <span className="font-mono text-slate-600 font-semibold flex items-center gap-1">
-                          {thread.isPhoneMasked && (
+                          {thread.isPhoneMasked && !revealedPhones[thread.phone] && (
                             <Lock size={9} className="text-amber-500 shrink-0" aria-hidden />
                           )}
-                          {thread.displayPhone || `+${thread.phone}`}
+                          {revealedPhones[thread.phone]
+                            ? `+${revealedPhones[thread.phone]}`
+                            : thread.displayPhone || `+${thread.phone}`}
                         </span>
                         <span className="text-slate-300">•</span>
                         <span
@@ -1064,7 +1079,12 @@ export function WhatsAppChatInbox() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <h3 className="font-extrabold text-sm text-slate-900 truncate">
-                        {contact?.name || activeThread?.name || contact?.displayPhone || activeThread?.displayPhone || `+${selectedPhone}`}
+                        {contact?.name ||
+                          activeThread?.name ||
+                          (revealedPhones[selectedPhone] ? `+${revealedPhones[selectedPhone]}` : null) ||
+                          contact?.displayPhone ||
+                          activeThread?.displayPhone ||
+                          `+${selectedPhone}`}
                       </h3>
                       {contact?.isRegistered && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
@@ -1074,10 +1094,12 @@ export function WhatsAppChatInbox() {
                     </div>
                     <p className="text-[11px] text-slate-500 flex items-center gap-2">
                       <span className="font-mono font-medium inline-flex items-center gap-1">
-                        {(contact?.isPhoneMasked || activeThread?.isPhoneMasked) && (
+                        {(contact?.isPhoneMasked || activeThread?.isPhoneMasked) && !revealedPhones[selectedPhone] && (
                           <Lock size={10} className="text-amber-500 shrink-0" aria-hidden />
                         )}
-                        {contact?.displayPhone || activeThread?.displayPhone || `+${selectedPhone}`}
+                        {revealedPhones[selectedPhone]
+                          ? `+${revealedPhones[selectedPhone]}`
+                          : contact?.displayPhone || activeThread?.displayPhone || `+${selectedPhone}`}
                       </span>
                       {contact?.location && (
                         <>
@@ -1153,10 +1175,62 @@ export function WhatsAppChatInbox() {
                     </button>
                   )}
 
-                  {!(contact?.isPhoneMasked || activeThread?.isPhoneMasked) && (
+                  {(contact?.isPhoneMasked || activeThread?.isPhoneMasked) && !revealedPhones[selectedPhone] && (
+                    <button
+                      type="button"
+                      disabled={revealingPhone}
+                      onClick={async () => {
+                        if (!selectedPhone || revealingPhone) return;
+                        setRevealingPhone(true);
+                        setRevealError(null);
+                        try {
+                          const res = await revealWhatsAppChatPhoneAction(selectedPhone);
+                          if (res.success && res.data?.allowed && res.data.phone) {
+                            setRevealedPhones((prev) => ({
+                              ...prev,
+                              [selectedPhone]: res.data!.phone!,
+                            }));
+                            setRevealQuota({
+                              used: res.data.revealsToday,
+                              limit: res.data.revealsToday + res.data.remaining,
+                            });
+                          } else {
+                            setRevealError(res.data?.reason || res.error || "Cannot unlock phone number.");
+                            if (res.data) {
+                              setRevealQuota({
+                                used: res.data.revealsToday,
+                                limit: res.data.revealsToday + res.data.remaining,
+                              });
+                            }
+                          }
+                        } catch {
+                          setRevealError("Failed to unlock phone number.");
+                        } finally {
+                          setRevealingPhone(false);
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      title="Unlock real phone number (counts toward your 100 daily limit)"
+                    >
+                      {revealingPhone ? (
+                        <RefreshCw size={13} className="animate-spin" />
+                      ) : (
+                        <Eye size={13} />
+                      )}
+                      <span className="hidden sm:inline">
+                        {revealingPhone
+                          ? "Unlocking…"
+                          : revealQuota
+                            ? `Unlock (${Math.max(0, revealQuota.limit - revealQuota.used)} left)`
+                            : "Unlock Number"}
+                      </span>
+                    </button>
+                  )}
+
+                  {(!(contact?.isPhoneMasked || activeThread?.isPhoneMasked) || Boolean(revealedPhones[selectedPhone])) && (
                     <>
                       <a
-                        href={`https://wa.me/${selectedPhone}`}
+                        href={`https://wa.me/${revealedPhones[selectedPhone] || selectedPhone}`}
                         target="_blank"
                         rel="noreferrer"
                         className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 transition-colors flex items-center gap-1.5"
@@ -1167,7 +1241,7 @@ export function WhatsAppChatInbox() {
                       </a>
 
                       <a
-                        href={`tel:+${selectedPhone}`}
+                        href={`tel:+${revealedPhones[selectedPhone] || selectedPhone}`}
                         className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors flex items-center gap-1.5"
                         title="Call Phone"
                       >
@@ -1197,6 +1271,18 @@ export function WhatsAppChatInbox() {
               </div>
 
               {/* ⭐ Interested Feedback Banner */}
+              {revealError && (
+                <div className="flex items-center justify-between gap-3 px-4 py-2 text-xs font-semibold border-b bg-rose-50 text-rose-800 border-rose-200">
+                  <span>⚠️ {revealError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRevealError(null)}
+                    className="text-[11px] font-bold opacity-70 hover:opacity-100"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
               {interestedFeedback && (
                 <div
                   className={`flex items-center justify-between gap-3 px-4 py-2 text-xs font-semibold border-b ${
@@ -1366,7 +1452,11 @@ export function WhatsAppChatInbox() {
 
               <WhatsAppChatComposer
                 phone={selectedPhone}
-                displayPhone={contact?.displayPhone || activeThread?.displayPhone}
+                displayPhone={
+                  revealedPhones[selectedPhone]
+                    ? `+${revealedPhones[selectedPhone]}`
+                    : contact?.displayPhone || activeThread?.displayPhone
+                }
                 disabled={loadingMessages}
                 onSend={handleSendMessage}
                 incomingMessage={lastIncomingMessage}

@@ -1422,7 +1422,7 @@ export function validateAndAlignSubjects(
     }
     if (/\b(cuet)\b/i.test(t)) { matchedSubjects.add("CUET"); continue; }
     if (/\b(cat)\b/i.test(t)) { matchedSubjects.add("Maths for CAT"); continue; }
-    if (/\b(upsc|civil\s*services)\b/i.test(t)) { matchedSubjects.add("Civil Services"); continue; }
+    if (/\b(upsc|upse|civil\s*services)\b/i.test(t)) { matchedSubjects.add("Civil Services"); continue; }
 
     // 17. Taxonomy Direct Search Fallback:
     // Try exact or normalized search against ALL_CANONICAL_SUBJECTS

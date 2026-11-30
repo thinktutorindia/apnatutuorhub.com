@@ -3974,7 +3974,7 @@ export async function processMessage(
     const wantsExplicitAdditive = /\b(also|bhi|add|along with|as well|aur ek)\b/i.test(rawMessage);
     const wantsReplace = !wantsExplicitAdditive;
     const subjectWordsRe =
-      /\b(math|maths|mathematics|mathmatics|science|sci|physics|phy|chemistry|chem|biology|bio|account|accountancy|commerce|english|hindi|sanskrit|social|sst|computer|coding|python|all\s*subject|combo|history|geography|political|eco|economics|french|german|spanish|jee|neet)\b/i;
+      /\b(math|maths|mathematics|mathmatics|science|sci|physics|phy|chemistry|chem|biology|bio|account|accountancy|commerce|english|hindi|sanskrit|social|sst|computer|coding|python|all\s*subject|combo|history|geography|political|eco|economic|economics|french|german|spanish|jee|neet|upsc|upse|civil\s*services)\b/i;
     const hasSubjectWords = subjectWordsRe.test(combinedContext);
     const rawHasSubjectWords = subjectWordsRe.test(rawMessage);
     const hasNegatedSubject = /\b(don't|dont|do\s+not|nahi|not)\s+teach\b/i.test(rawMessage);
@@ -4061,13 +4061,14 @@ export async function processMessage(
       }
 
       // Strict Class & Subject resolution (always pass through enforceStrictEducation)
-      const aiClsRaw = ai?.extractedData
-        ? (Array.isArray(ai.extractedData.classLevels) && ai.extractedData.classLevels.length > 0
-          ? ai.extractedData.classLevels.map((c) => String(c))
-          : typeof ai.extractedData.classLevel === "string"
-            ? [ai.extractedData.classLevel]
-            : [])
-        : [];
+      const aiClsRaw =
+        ai?.extractedData && !hasNegatedSubject
+          ? (Array.isArray(ai.extractedData.classLevels) && ai.extractedData.classLevels.length > 0
+            ? ai.extractedData.classLevels.map((c) => String(c))
+            : typeof ai.extractedData.classLevel === "string"
+              ? [ai.extractedData.classLevel]
+              : [])
+          : [];
       const aiSubsRaw =
         ai?.extractedData && Array.isArray(ai.extractedData.subjects) && !hasNegatedSubject
           ? ai.extractedData.subjects.map((s) => String(s || "").trim()).filter(Boolean)
@@ -4075,8 +4076,26 @@ export async function processMessage(
 
       let classesToSave: string[] | undefined;
       let subjectsToSave: string[] | undefined;
+      let forceReplaceFromNegation = false;
 
-      if (directSubStrict?.ok && directSubStrict.subjects.length > 0 && aiClsRaw.length === 0 && aiSubsRaw.length === 0) {
+      if (hasNegatedSubject) {
+        const existingCls = Array.isArray(data.classLevels) ? (data.classLevels as string[]) : [];
+        const existingSubs = Array.isArray(data.subjects) ? (data.subjects as string[]) : [];
+        const negatedClsSet = new Set<string>(rawMsgClasses);
+        if (/\bprimary\b/i.test(rawMessage)) {
+          ["Class 1", "Class 2", "Class 3", "Class 4", "Class 5"].forEach((c) => negatedClsSet.add(c));
+        }
+        if (negatedClsSet.size > 0 && existingCls.length > 0) {
+          classesToSave = existingCls.filter((c) => !negatedClsSet.has(c));
+          subjectsToSave = existingSubs.filter((s) => {
+            for (const nc of negatedClsSet) {
+              if (s.toLowerCase().endsWith(`for ${nc.toLowerCase()}`)) return false;
+            }
+            return true;
+          });
+          forceReplaceFromNegation = true;
+        }
+      } else if (directSubStrict?.ok && directSubStrict.subjects.length > 0 && aiClsRaw.length === 0 && aiSubsRaw.length === 0) {
         subjectsToSave = directSubStrict.subjects;
         classesToSave = directSubStrict.classLevels.length > 0 ? directSubStrict.classLevels : undefined;
       } else if (rawHasSubjectWords || rawMsgClasses.length > 0 || aiClsRaw.length > 0 || aiSubsRaw.length > 0) {
@@ -4139,8 +4158,8 @@ export async function processMessage(
           subjects: subjectsToSave,
           classLevels: classesToSave,
           mode: modeToSave,
-          mergeSubjects: !wantsReplace,
-          mergeClasses: !wantsReplace,
+          mergeSubjects: forceReplaceFromNegation ? false : !wantsReplace,
+          mergeClasses: forceReplaceFromNegation ? false : !wantsReplace,
         })
         : { ok: true, updatedFields: [] as string[], finalSubjects: undefined, finalClassLevels: undefined };
 
@@ -4163,13 +4182,63 @@ export async function processMessage(
       }
       if (saved.updatedFields.includes("name") || nameToSave) mergedData.name = nameToSave;
 
+      const formatCompactSubjects = (subs: string[]): string => {
+        const allSubNums: number[] = [];
+        const rest: string[] = [];
+        for (const s of subs) {
+          const m = s.match(/^All Subjects for Class (\d+)$/i);
+          if (m) allSubNums.push(Number(m[1]));
+          else rest.push(s);
+        }
+        const parts: string[] = [];
+        if (allSubNums.length > 0) {
+          allSubNums.sort((a, b) => a - b);
+          parts.push(
+            allSubNums.length > 1
+              ? `All Subjects (Class ${allSubNums[0]}–${allSubNums[allSubNums.length - 1]})`
+              : `All Subjects (Class ${allSubNums[0]})`
+          );
+        }
+        const uniqueRest = Array.from(new Set(rest));
+        const shown = uniqueRest.slice(0, 6);
+        parts.push(...shown);
+        if (uniqueRest.length > 6) parts.push(`+${uniqueRest.length - 6} more`);
+        return parts.join(", ");
+      };
+
+      const formatCompactClasses = (cls: string[]): string => {
+        const nums: number[] = [];
+        const other: string[] = [];
+        for (const c of cls) {
+          const m = c.match(/^Class (\d+)$/i);
+          if (m) nums.push(Number(m[1]));
+          else other.push(c);
+        }
+        const parts: string[] = [];
+        if (nums.length > 2) {
+          nums.sort((a, b) => a - b);
+          parts.push(`Class ${nums[0]}–${nums[nums.length - 1]}`);
+        } else {
+          parts.push(...nums.map((n) => `Class ${n}`));
+        }
+        parts.push(...Array.from(new Set(other)));
+        return parts.join(", ");
+      };
+
+      // Only include fields that actually changed on this turn (prevents repeating unchanged profile every message)
       const savedBits = [
-        (saved.updatedFields.includes("name") || nameToSave) && nameToSave ? `name *${nameToSave}*` : "",
-        areaPatched && areaToSave ? `location *${[areaToSave, cityToSave].filter(Boolean).join(", ")}*` : "",
-        (saved.updatedFields.includes("mode") || modeToSave) && modeToSave ? `mode *${modeToSave === "ONLINE" ? "Online (Pan-India) 💻" : modeToSave === "OFFLINE" ? "Offline (Home Tuition) 🏠" : "Both (Online + Offline) 🌐"}*` : "",
-        (saved.updatedFields.includes("subjects") || subjectsToSave) && displaySubjects && displaySubjects.length > 0 ? `subjects *${displaySubjects.join(", ")}*` : "",
-        (saved.updatedFields.includes("class") || classesToSave) && displayClasses && displayClasses.length > 0 ? `classes *${displayClasses.join(", ")}*` : "",
-        saved.updatedFields.includes("email") ? `email *${mergedData.email}*` : "",
+        saved.updatedFields.includes("name") && nameToSave ? `• *Name:* ${nameToSave}` : "",
+        areaPatched && areaToSave ? `• *Location:* ${[areaToSave, cityToSave].filter(Boolean).join(", ")}` : "",
+        saved.updatedFields.includes("mode") && modeToSave
+          ? `• *Mode:* ${modeToSave === "ONLINE" ? "Online (Pan-India) 💻" : modeToSave === "OFFLINE" ? "Offline (Home Tuition) 🏠" : "Both (Online + Offline) 🌐"}`
+          : "",
+        saved.updatedFields.includes("class") && displayClasses && displayClasses.length > 0
+          ? `• *Classes:* ${formatCompactClasses(displayClasses)}`
+          : "",
+        saved.updatedFields.includes("subjects") && displaySubjects && displaySubjects.length > 0
+          ? `• *Subjects:* ${formatCompactSubjects(displaySubjects)}`
+          : "",
+        saved.updatedFields.includes("email") ? `• *Email:* ${mergedData.email}` : "",
       ].filter(Boolean);
 
       return {
@@ -4208,11 +4277,12 @@ export async function processMessage(
           }
           let reply = ai.reply;
           if (savedBits.length > 0) {
-            const hasDbDetailsInReply = /all subjects|class\s*[1-9]|saved in database|updated:/i.test(reply);
+            const hasDbDetailsInReply = /all subjects|class\s*[1-9]|saved in database|updated:|profile updated/i.test(reply);
+            const formattedBlock = `✅ *Profile Updated:*\n${savedBits.join("\n")}`;
             if (!reply.toLowerCase().includes("updated") && !reply.toLowerCase().includes("saved")) {
-              reply = `${reply}\n\n(Updated: ${savedBits.join(", ")} ✅)`;
+              reply = `${reply}\n\n${formattedBlock}`;
             } else if (!hasDbDetailsInReply || (Array.isArray(mergedData.subjects) && mergedData.subjects.length > 0 && /1 to 8|1-8|8tk/i.test(reply) && !mergedData.subjects.some((s: string) => /Class [1-8]\b/i.test(s)))) {
-              reply = `${reply}\n\n_(Saved: ${savedBits.join(", ")} ✅)_`;
+              reply = `${reply}\n\n${formattedBlock}`;
             }
           }
 

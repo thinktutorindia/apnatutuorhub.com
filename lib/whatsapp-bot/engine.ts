@@ -3839,6 +3839,31 @@ export async function processMessage(
 
     // Parent in DONE state — Never show LEADS/PLANS/PROFILE admin menus
     if (isParent) {
+      // Allow a misclassified Parent who explicitly says "I'm a tutor" to switch to Tutor
+      if (/\b(?:i'?m\s+a\s+tutor|i\s+am\s+a\s+tutor|not\s+a\s+parent|main\s+tutor\s+h[ou]n?|sir\s+i\s+am\s+tutor|madam\s+i\s+am\s+tutor)\b/i.test(rawMessage)) {
+        try {
+          const u = await prisma.user.findFirst({
+            where: { OR: [{ phone: session.phone }, { phone: session.phone.slice(-10) }] },
+            select: { id: true },
+          });
+          if (u) {
+            await prisma.user.update({ where: { id: u.id }, data: { role: "TUTOR" } });
+            await prisma.tutorProfile.upsert({
+              where: { userId: u.id },
+              create: { userId: u.id, subjects: [], classLevels: [] },
+              update: {},
+            });
+          }
+        } catch {}
+        return {
+          reply: `Got it! I've switched your account to *Tutor* ✅\n\nPlease share:\n• *Subjects & Classes* you teach\n• *City / Locality* (or *Online*)\n\nWe'll start matching student leads right away! 📚`,
+          nextStep: "DONE",
+          updatedData: { ...data, userType: "TUTOR", studentName: undefined, parentProfileId: undefined },
+          userType: "TUTOR",
+          retries: 0,
+          quickReplies: ["View Leads 📋", "My Profile 👤", "View Plans 💰"],
+        };
+      }
       if (useAi) {
         try {
           const ai = await askGeminiChatbot(rawMessage, session, chatHistory, userProfile);

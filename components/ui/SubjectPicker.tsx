@@ -6,6 +6,7 @@ import {
   TRUEMYTUTOR_TREE,
   FLATTENED_TAXONOMY_SUBJECTS,
   searchTaxonomySubjects,
+  normalizeTaxonomySubjects,
   type CategoryNode,
 } from "@/lib/subject-taxonomy";
 
@@ -46,7 +47,7 @@ export function SubjectPicker({
 }: SubjectPickerProps) {
   // Normalize value & max from props or aliases
   const activeSubjects = useMemo(() => {
-    return value ?? selectedSubjects ?? [];
+    return normalizeTaxonomySubjects(value ?? selectedSubjects ?? []);
   }, [value, selectedSubjects]);
 
   const maxLimit = max ?? maxSelections ?? 50;

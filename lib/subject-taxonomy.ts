@@ -1671,6 +1671,19 @@ export function normalizeTaxonomySubject(input: string): string {
   );
   if (exact) return exact;
 
+  // Normalize "Mathematics ..." -> "Maths ..." and Arabic "Class 1..12" -> Roman "Class I..XII"
+  const ARABIC_TO_ROMAN: Record<string, string> = {
+    "1": "I", "2": "II", "3": "III", "4": "IV", "5": "V", "6": "VI",
+    "7": "VII", "8": "VIII", "9": "IX", "10": "X", "11": "XI", "12": "XII",
+  };
+  const romanVariant = cleaned
+    .replace(/\bmathematics\b/gi, "Maths")
+    .replace(/\bclass\s+(1[0-2]|[1-9])\b/gi, (_, num: string) => `Class ${ARABIC_TO_ROMAN[num] || num}`);
+  const exactRoman = ALL_CANONICAL_SUBJECTS.find(
+    (s) => s.toLowerCase() === romanVariant.toLowerCase()
+  );
+  if (exactRoman) return exactRoman;
+
   // Check if it partially matches
   const partial = ALL_CANONICAL_SUBJECTS.find((s) =>
     s.toLowerCase().includes(cleaned.toLowerCase())

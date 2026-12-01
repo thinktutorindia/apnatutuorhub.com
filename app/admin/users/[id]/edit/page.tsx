@@ -90,10 +90,48 @@ export default async function AdminEditUserPage({
 
   const isSuperAdmin = session.user.role === "SUPER_ADMIN";
 
+  // Check WhatsApp 24-hour customer service window from WhatsappSession / WhatsappChatMessage
+  let lastInboundAt: string | null = null;
+  let windowExpiresAt: string | null = null;
+  try {
+    const rawDigits = (user.phone || "").replace(/\D/g, "");
+    if (rawDigits.length >= 10) {
+      const last10 = rawDigits.slice(-10);
+      const phoneVariants = Array.from(
+        new Set([rawDigits, last10, `91${last10}`, `+91${last10}`, `+${rawDigits}`])
+      );
+      const [waSession, latestInbound] = await Promise.all([
+        prisma.whatsappSession.findFirst({
+          where: { phone: { in: phoneVariants } },
+          orderBy: { lastMessageAt: "desc" },
+          select: { windowExpiresAt: true },
+        }),
+        prisma.whatsappChatMessage.findFirst({
+          where: { phone: { in: phoneVariants }, direction: "INBOUND" },
+          orderBy: { createdAt: "desc" },
+          select: { createdAt: true },
+        }),
+      ]);
+      const inboundDate =
+        latestInbound?.createdAt ??
+        (waSession?.windowExpiresAt
+          ? new Date(waSession.windowExpiresAt.getTime() - 24 * 60 * 60 * 1000)
+          : null);
+      const expiresDate =
+        waSession?.windowExpiresAt ??
+        (inboundDate ? new Date(inboundDate.getTime() + 24 * 60 * 60 * 1000) : null);
+      lastInboundAt = inboundDate ? inboundDate.toISOString() : null;
+      windowExpiresAt = expiresDate ? expiresDate.toISOString() : null;
+    }
+  } catch (err) {
+    console.warn("[AdminEditUserPage] WhatsApp window lookup warning:", err);
+  }
+
   return (
     <AdminEditUserForm
       adminNotes={adminNotes}
       isSuperAdmin={isSuperAdmin}
+      whatsappWindow={{ lastInboundAt, windowExpiresAt }}
       user={{
         id: user.id,
         name: user.name,

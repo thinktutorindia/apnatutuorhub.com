@@ -13,6 +13,7 @@ interface Props {
 
 import {
   TRUEMYTUTOR_TREE,
+  normalizeTaxonomySubjects,
   type CategoryNode,
 } from "@/lib/subject-taxonomy";
 import { expandToIndividualClasses } from "@/lib/dummy-campaign-types";
@@ -20,12 +21,14 @@ import { expandToIndividualClasses } from "@/lib/dummy-campaign-types";
 export { TRUEMYTUTOR_TREE, type CategoryNode };
 
 export function Step3Subjects({ formData, onNext, onBack, isLoading, isAdminMode = false }: Props) {
-  const [subjects, setSubjects] = useState<string[]>(formData.subjects || []);
+  const [subjects, setSubjects] = useState<string[]>(() =>
+    normalizeTaxonomySubjects(formData.subjects || [])
+  );
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setSubjects(formData.subjects || []);
+    setSubjects(normalizeTaxonomySubjects(formData.subjects || []));
   }, [formData.subjects]);
 
   function toggleSubject(s: string) {

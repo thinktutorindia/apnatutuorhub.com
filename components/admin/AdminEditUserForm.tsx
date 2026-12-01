@@ -151,11 +151,13 @@ export function AdminEditUserForm({
   presignedUrls,
   adminNotes = [],
   isSuperAdmin = false,
+  whatsappWindow,
 }: {
   user: UserData;
   presignedUrls: PresignedUrls;
   adminNotes?: AdminNoteItem[];
   isSuperAdmin?: boolean;
+  whatsappWindow?: { lastInboundAt: string | null; windowExpiresAt: string | null };
 }) {
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
@@ -425,7 +427,11 @@ export function AdminEditUserForm({
   const [notifTitle, setNotifTitle] = useState("");
   const [notifMessage, setNotifMessage] = useState("");
   const [notifChannel, setNotifChannel] = useState<"ALL" | "WEB" | "EMAIL" | "SMS" | "WHATSAPP" | "PUSH">(initialChannel);
-  const [waMode, setWaMode] = useState<"text" | "template">("text");
+  const windowExpiresMs = whatsappWindow?.windowExpiresAt
+    ? new Date(whatsappWindow.windowExpiresAt).getTime()
+    : 0;
+  const is24hWindowOpen = windowExpiresMs > Date.now();
+  const [waMode, setWaMode] = useState<"text" | "template">(is24hWindowOpen ? "text" : "template");
   const [waTemplateId, setWaTemplateId] = useState<string>("tutor_first_class_update");
   const [waCustomTemplateId, setWaCustomTemplateId] = useState<string>("");
   const [waPlaceholdersText, setWaPlaceholdersText] = useState<string>(user.name?.trim() || "Teacher");
@@ -1743,6 +1749,49 @@ export function AdminEditUserForm({
 
           {(notifChannel === "WHATSAPP" || notifChannel === "ALL") && (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+              {/* 24-Hour Customer Service Window Status Banner */}
+              {(() => {
+                const nowMs = Date.now();
+                const lastInboundMs = whatsappWindow?.lastInboundAt
+                  ? new Date(whatsappWindow.lastInboundAt).getTime()
+                  : 0;
+                const formatAgo = (ms: number) => {
+                  if (!ms) return "Never";
+                  const diffMin = Math.max(1, Math.floor((nowMs - ms) / 60000));
+                  if (diffMin < 60) return `${diffMin}m ago`;
+                  const diffHr = Math.floor(diffMin / 60);
+                  if (diffHr < 24) return `${diffHr}h ${diffMin % 60}m ago`;
+                  const diffDays = Math.floor(diffHr / 24);
+                  return `${diffDays}d ago`;
+                };
+                if (is24hWindowOpen) {
+                  const remMin = Math.max(1, Math.floor((windowExpiresMs - nowMs) / 60000));
+                  const remHr = Math.floor(remMin / 60);
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-100/80 px-3 py-2 text-[11px] font-bold text-emerald-950">
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                        24h Window OPEN ({remHr}h {remMin % 60}m left) — Custom Text allowed
+                      </span>
+                      <span className="text-[10px] font-semibold text-emerald-800">
+                        Last reply: {formatAgo(lastInboundMs)}
+                      </span>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-900">
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+                      24h Window CLOSED — Use Approved Template (free-form text may fail)
+                    </span>
+                    <span className="text-[10px] font-semibold text-rose-700">
+                      Last reply: {formatAgo(lastInboundMs)}
+                    </span>
+                  </div>
+                );
+              })()}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-extrabold text-emerald-950">
                   WhatsApp Send Mode

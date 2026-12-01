@@ -651,9 +651,10 @@ export function formatTutorLeadsAndPlansMessage(
     contactStatus = `\n*Login:* ${parts.join(" | ")}\nhttps://apnatutorhub.com/login`;
   }
 
+  const cleanLocLabel = locationLabel.replace(/\*/g, "");
   let leadsSection = "";
   if (leads.length > 0) {
-    leadsSection = `\n\n📋 *Matching leads near ${locationLabel}:*\n\n` +
+    leadsSection = `\n\n📋 *Matching leads near ${cleanLocLabel}:*\n\n` +
       leads
         .map(
           (l, idx) =>
@@ -667,7 +668,7 @@ export function formatTutorLeadsAndPlansMessage(
 
   const plansSection = `\n\n──────────────────────────\n` +
     `🔓 *How to Unlock Parent Contacts:*\n` +
-    `\n💼 *₹${COMMISSION_PLAN.priceInr} Commission Based Plan* (${COMMISSION_PLAN.coinSummary} · ${COMMISSION_PLAN.validityText} Validity)\n` +
+    `\n💼 *₹${COMMISSION_PLAN.priceInr} Commission Based Plan* (${COMMISSION_PLAN.validityText} Validity)\n` +
     `• ${COMMISSION_PLAN.coinSummary}\n` +
     `• Low Competition (Max 3 Tutors per Lead)\n` +
     `• Direct Parent Phone + Full Address\n` +

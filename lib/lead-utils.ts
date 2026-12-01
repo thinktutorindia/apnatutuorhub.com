@@ -428,18 +428,18 @@ export function realisticTightBudget(lead?: {
   const pick = hashSeed(seed);
 
   if (!hourly) {
-    // Junior monthly tuition benchmarks
+    // Primary / Junior monthly tuition benchmarks (upper 5k+)
     const mins = grade !== null && grade <= 5
-      ? [4000, 4500, 5000, 5500]
-      : [5000, 5500, 6000, 6500];
+      ? [5500, 6000, 6500, 7000]
+      : [6000, 6500, 7000, 7500];
     const min = mins[pick % mins.length];
     return { min, max: min + 500 };
   }
 
-  // Senior / secondary hourly tuition benchmarks (₹350–₹500 for 9-10, ₹600–₹900 for 11-12)
-  const mins = senior ? [650, 750, 850, 950] : [350, 400, 450, 500];
+  // Senior / secondary hourly tuition benchmarks (₹700–₹900 for 9-10, ₹900–₹1,100 for 11-12)
+  const mins = senior ? [900, 950, 1000] : [700, 750, 800];
   const min = mins[pick % mins.length];
-  return { min, max: min + (senior ? 100 : 50) };
+  return { min, max: min + 100 };
 }
 
 /**

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { computeAuditDiffs, serializeAuditDetails } from "@/lib/audit-diff";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { can, DEFAULT_ROLE_FEATURES, type Permission } from "@/lib/rbac";
@@ -3144,7 +3145,27 @@ export async function adminUpdateFullUserAction(
   // Prevent privilege escalation via the full-edit form.
   const fullTargetBefore = await prisma.user.findUnique({
     where: { id: userId },
-    select: { role: true, phone: true },
+    select: {
+      name: true,
+      email: true,
+      role: true,
+      subAdminRole: true,
+      isActive: true,
+      phone: true,
+      tutorProfile: {
+        select: {
+          city: true,
+          address: true,
+          kycStatus: true,
+          isVerified: true,
+          subscriptionPlan: true,
+          wallet: { select: { balance: true } },
+        },
+      },
+      parentProfile: {
+        select: { city: true, address: true },
+      },
+    },
   });
   if (
     (PRIVILEGED_ROLES.has(role) ||
@@ -3293,13 +3314,48 @@ export async function adminUpdateFullUserAction(
       }
     }
 
+    const editorName = session!.user.name || session!.user.email || "Staff Admin";
+    const editorRole =
+      session!.user.role === "SUB_ADMIN" && session!.user.subAdminRole
+        ? `${session!.user.subAdminRole} Sub-Admin`
+        : session!.user.role;
+    const prevCity =
+      fullTargetBefore?.tutorProfile?.city ?? fullTargetBefore?.parentProfile?.city ?? null;
+    const prevAddr =
+      fullTargetBefore?.tutorProfile?.address ?? fullTargetBefore?.parentProfile?.address ?? null;
+    const changes = computeAuditDiffs([
+      ["Name", fullTargetBefore?.name, name],
+      ["Email", fullTargetBefore?.email, email],
+      ["Phone", fullTargetBefore?.phone, phoneRes.data?.phone !== undefined ? phoneRes.data.phone : fullTargetBefore?.phone],
+      ["Role", fullTargetBefore?.role, role],
+      ["Active", fullTargetBefore?.isActive, isActive],
+      ["City", prevCity, city],
+      ["Address", prevAddr, address],
+      ...(role === "TUTOR"
+        ? ([
+            ["KYC Status", fullTargetBefore?.tutorProfile?.kycStatus, kycStatus],
+            ["Verified", fullTargetBefore?.tutorProfile?.isVerified, isVerified],
+            ["Plan", fullTargetBefore?.tutorProfile?.subscriptionPlan, subscriptionPlan],
+            ...(coinBalance !== null && !isNaN(coinBalance)
+              ? ([["Coin Balance", fullTargetBefore?.tutorProfile?.wallet?.balance ?? 0, coinBalance]] as Array<[string, unknown, unknown]>)
+              : []),
+          ] as Array<[string, unknown, unknown]>)
+        : []),
+    ]);
+
     await tx.auditLog.create({
       data: {
         adminId: session!.user.id,
         action: "EDIT_USER_FULL",
         entityType: "User",
         entityId: userId,
-        details: `Updated full profile details for ${email}`,
+        details: serializeAuditDetails({
+          summary: `Updated profile for ${name} (${email})`,
+          editorName,
+          editorRole,
+          targetLabel: `${name} (${email})`,
+          changes,
+        }),
       },
     });
   });
@@ -3330,6 +3386,15 @@ export async function adminUpdateTutorSubjectsAndClassesAction(
   const cleanSubjects = Array.from(new Set(subjects.map((s) => s.trim()).filter(Boolean)));
   const cleanClassLevels = Array.from(new Set(classLevels.map((c) => c.trim()).filter(Boolean)));
 
+  const beforeProfile = await prisma.tutorProfile.findUnique({
+    where: { userId },
+    select: {
+      subjects: true,
+      classLevels: true,
+      user: { select: { name: true, email: true } },
+    },
+  });
+
   await prisma.$transaction(async (tx) => {
     await tx.tutorProfile.upsert({
       where: { userId },
@@ -3344,13 +3409,29 @@ export async function adminUpdateTutorSubjectsAndClassesAction(
       },
     });
 
+    const editorName = session!.user.name || session!.user.email || "Staff Admin";
+    const editorRole =
+      session!.user.role === "SUB_ADMIN" && session!.user.subAdminRole
+        ? `${session!.user.subAdminRole} Sub-Admin`
+        : session!.user.role;
+    const changes = computeAuditDiffs([
+      ["Subjects", beforeProfile?.subjects ?? [], cleanSubjects],
+      ["Class Levels", beforeProfile?.classLevels ?? [], cleanClassLevels],
+    ]);
+
     await tx.auditLog.create({
       data: {
         adminId: session!.user.id,
         action: "EDIT_USER_SUBJECTS",
         entityType: "User",
         entityId: userId,
-        details: `Updated subjects (${cleanSubjects.length}) & class levels (${cleanClassLevels.length})`,
+        details: serializeAuditDetails({
+          summary: `Updated subjects & class levels for ${beforeProfile?.user?.name || beforeProfile?.user?.email || userId}`,
+          editorName,
+          editorRole,
+          targetLabel: beforeProfile?.user?.name || beforeProfile?.user?.email || userId,
+          changes,
+        }),
       },
     });
   });
@@ -3557,6 +3638,8 @@ export async function sendAdminCustomNotificationAction(data: {
   message: string;
   scheduledAt?: string;
   channel?: "ALL" | "WEB" | "EMAIL" | "SMS" | "WHATSAPP" | "PUSH";
+  waTemplateId?: string;
+  waPlaceholders?: string[];
 }): Promise<ActionResult<{
   id: string;
   summary: string;
@@ -3597,33 +3680,22 @@ export async function sendAdminCustomNotificationAction(data: {
       resultsReport.push("⚠️ WhatsApp skipped: No phone on file.");
     } else {
       const body = `*${data.title.trim()}*\n\n${data.message.trim()}`;
-      let waRes = await sendAquaWhatsAppMessage({
-        to,
-        mode: "text",
-        text: body,
-        bypassDailyCap: true,
-      });
-
-      // If freeform text mode fails (e.g. 24-hour Meta window closed), attempt with approved utility template
-      if (
-        !waRes.ok &&
-        (waRes.error?.includes("24") ||
-          waRes.rawStatus?.includes("131047") ||
-          waRes.error?.toLowerCase().includes("template"))
-      ) {
-        const aquaCfg = getAquaWhatsAppConfig();
-        const templateId = aquaCfg.defaultTemplateId || "information2";
-        const fallbackRes = await sendAquaWhatsAppMessage({
-          to,
-          mode: "template",
-          templateId,
-          placeholders: [data.title.trim(), data.message.trim()],
-          bypassDailyCap: true,
-        });
-        if (fallbackRes.ok) {
-          waRes = fallbackRes;
-        }
-      }
+      const templateId = data.waTemplateId?.trim();
+      const waRes = templateId
+        ? await sendAquaWhatsAppMessage({
+            to,
+            mode: "template",
+            templateId,
+            placeholders: data.waPlaceholders?.length ? data.waPlaceholders : undefined,
+            bypassDailyCap: true,
+            bypassOutboundGate: true,
+          })
+        : await sendAquaWhatsAppMessage({
+            to,
+            mode: "text",
+            text: body,
+            bypassDailyCap: true,
+          });
 
       if (waRes.ok) {
         whatsappResult = { ok: true, messageId: waRes.providerMessageId };
@@ -3632,15 +3704,19 @@ export async function sendAdminCustomNotificationAction(data: {
         );
 
         const customSenderName = session.user.name || session.user.email || "Admin";
+        const loggedBody = templateId
+          ? `[template:${templateId}]${data.waPlaceholders?.length ? ` (${data.waPlaceholders.join(", ")})` : ""}\n${data.message.trim()}`
+          : body;
         await prisma.whatsappChatMessage.create({
           data: {
             phone: to,
             direction: "OUTBOUND",
             senderName: `${customSenderName} (Staff)`,
             sentByUserId: session.user.id,
-            body,
-            step: "ADMIN_CUSTOM",
+            body: loggedBody,
+            step: templateId ? "ADMIN_TEMPLATE" : "ADMIN_CUSTOM",
             messageId: waRes.providerMessageId || null,
+            messageType: templateId ? "template" : "text",
             status: waRes.rawStatus || "accepted",
             isRead: true,
           },

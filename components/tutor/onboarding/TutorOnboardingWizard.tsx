@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useState, useTransition, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { saveTutorOnboardingAction } from "@/app/actions/tutor.actions";
 import { Step1Location } from "./steps/Step1Location";
@@ -58,6 +58,7 @@ export interface TutorOnboardingWizardProps {
   isAdminMode?: boolean;
   targetUserId?: string;
   onFinishAdmin?: () => void;
+  onStepSaved?: (step: number, data: { subjects?: string[]; classLevels?: string[]; [key: string]: unknown }) => void;
 }
 
 export function TutorOnboardingWizard({
@@ -65,6 +66,7 @@ export function TutorOnboardingWizard({
   isAdminMode = false,
   targetUserId,
   onFinishAdmin,
+  onStepSaved,
 }: TutorOnboardingWizardProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -105,6 +107,14 @@ export function TutorOnboardingWizard({
     photoUrl: profile.photoUrl,
   });
 
+  useEffect(() => {
+    setFormData((prev) => ({
+      ...prev,
+      subjects: profile.subjects,
+      classLevels: profile.classLevels,
+    }));
+  }, [profile.subjects, profile.classLevels]);
+
   const totalSteps = STEPS.length;
   const progress = Math.round((currentStep / totalSteps) * 100);
 
@@ -132,6 +142,7 @@ export function TutorOnboardingWizard({
       }
 
       setSuccessNotice(`Step ${currentStep} saved to profile!`);
+      onStepSaved?.(currentStep, merged);
 
       if (currentStep === totalSteps) {
         if (isAdminMode) {

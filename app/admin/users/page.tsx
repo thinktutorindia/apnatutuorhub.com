@@ -137,7 +137,17 @@ export default async function AdminUsersPage({
   // Default directory view only displays accounts with valid phone numbers.
   // Incomplete accounts (e.g. Google OAuth drop-offs with no mobile) appear under `tag=INCOMPLETE`
   // or when explicitly searching by email/name/phone.
-  if (tagFilter === "INCOMPLETE") {
+  if (tagFilter === "ALL_LINK_TUTORS") {
+    andConditions.push({
+      role: "TUTOR",
+      signupSource: { startsWith: "LINK:" },
+    });
+  } else if (tagFilter.startsWith("LINK:")) {
+    andConditions.push({
+      role: "TUTOR",
+      signupSource: tagFilter,
+    });
+  } else if (tagFilter === "INCOMPLETE") {
     andConditions.push({
       OR: [
         { customPermissions: { has: "tag:incomplete" } },
@@ -356,6 +366,16 @@ export default async function AdminUsersPage({
     }
   }
 
+  const linkTutorStats = await prisma.user.groupBy({
+    by: ["signupSource"],
+    where: {
+      role: "TUTOR",
+      signupSource: { startsWith: "LINK:" },
+    },
+    _count: { id: true },
+  });
+  const totalLinkTutors = linkTutorStats.reduce((sum, r) => sum + r._count.id, 0);
+
   const totalPages = Math.ceil(total / take);
 
   return (
@@ -428,6 +448,56 @@ export default async function AdminUsersPage({
         initialTag={tagFilter}
         incompleteCount={incompleteTotal}
       />
+
+      {/* Tutor Join Invite Link Tracker */}
+      <div className="ath-panel p-4 sm:p-5 bg-emerald-50/50 border border-emerald-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-900 text-[#0F2540]">🔗 Trackable Tutor Join Link</span>
+            <Link
+              href={tagFilter === "ALL_LINK_TUTORS" ? "/admin/users" : "/admin/users?tag=ALL_LINK_TUTORS"}
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-900 border transition-colors ${
+                tagFilter === "ALL_LINK_TUTORS"
+                  ? "bg-emerald-700 text-white border-emerald-700"
+                  : "bg-white text-emerald-900 border-emerald-300 hover:bg-emerald-100"
+              }`}
+            >
+              {totalLinkTutors} Tutor{totalLinkTutors === 1 ? "" : "s"} Joined via Link
+            </Link>
+          </div>
+          <p className="text-[11px] font-700 text-slate-600">
+            Share:{" "}
+            <code className="bg-white px-2 py-0.5 rounded border border-emerald-200 text-emerald-900 font-mono select-all">
+              https://www.apnatutorhub.com/join-tutor
+            </code>{" "}
+            <span className="text-slate-500">
+              (or add <code className="font-mono">?src=NAME</code> for separate campaigns)
+            </span>
+          </p>
+        </div>
+
+        {linkTutorStats.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {linkTutorStats.map((stat) => {
+              const src = stat.signupSource || "LINK:TUTOR_INVITE";
+              const isSelected = tagFilter === src;
+              return (
+                <Link
+                  key={src}
+                  href={isSelected ? "/admin/users" : `/admin/users?tag=${encodeURIComponent(src)}`}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-800 border transition-colors ${
+                    isSelected
+                      ? "bg-[#0F2540] text-white border-[#0F2540]"
+                      : "bg-white text-slate-800 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {src.replace(/^LINK:/, "")}: {stat._count.id}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Main User Directory Table */}
       <div className="overflow-hidden ath-panel">
@@ -548,7 +618,6 @@ export default async function AdminUsersPage({
                               maskedPhone={maskPhoneNumber(u.phone)}
                               initialRawPhone={isSuperAdmin ? u.phone : null}
                               isSuperAdmin={isSuperAdmin}
-                              disableReveal={isEncryptedTokenLookup && !isSuperAdmin}
                             />
                           </div>
                         </div>

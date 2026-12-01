@@ -56,6 +56,11 @@ export async function registerAction(
   }
 
   const { name, email, phone, password, role, referralCode } = parsed.data;
+  const rawSignupSrc = formData.get("signupSource")?.toString().trim() || "";
+  const safeSignupSource =
+    rawSignupSrc.startsWith("LINK:") && /^LINK:[A-Z0-9_-]{1,40}$/.test(rawSignupSrc)
+      ? rawSignupSrc
+      : "WEBSITE";
 
   const { allowed } = await checkRateLimit(`register:${email}`, 5);
   if (!allowed) {
@@ -110,6 +115,7 @@ export async function registerAction(
       phone: canonPhone,
       passwordHash,
       role: role as "PARENT" | "TUTOR",
+      signupSource: safeSignupSource,
     },
   });
 
@@ -120,7 +126,10 @@ export async function registerAction(
     });
   } else if (role === "TUTOR") {
     const tutorProfile = await prisma.tutorProfile.create({
-      data: { userId: user.id },
+      data: {
+        userId: user.id,
+        ...(safeSignupSource.startsWith("LINK:") ? { referralSource: safeSignupSource } : {}),
+      },
     });
     // Create wallet for tutor
     await prisma.wallet.create({

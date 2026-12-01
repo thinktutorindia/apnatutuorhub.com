@@ -1092,7 +1092,7 @@ export function WhatsAppChatInbox() {
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-500 flex items-center gap-2">
+                    <div className="text-[11px] text-slate-500 flex items-center gap-2 flex-wrap">
                       <span className="font-mono font-medium inline-flex items-center gap-1">
                         {(contact?.isPhoneMasked || activeThread?.isPhoneMasked) && !revealedPhones[selectedPhone] && (
                           <Lock size={10} className="text-amber-500 shrink-0" aria-hidden />
@@ -1101,6 +1101,47 @@ export function WhatsAppChatInbox() {
                           ? `+${revealedPhones[selectedPhone]}`
                           : contact?.displayPhone || activeThread?.displayPhone || `+${selectedPhone}`}
                       </span>
+                      {(contact?.isPhoneMasked || activeThread?.isPhoneMasked) && !revealedPhones[selectedPhone] && (
+                        <button
+                          type="button"
+                          disabled={revealingPhone}
+                          onClick={async () => {
+                            if (!selectedPhone || revealingPhone) return;
+                            setRevealingPhone(true);
+                            setRevealError(null);
+                            try {
+                              const res = await revealWhatsAppChatPhoneAction(selectedPhone);
+                              if (res.success && res.data?.allowed && res.data.phone) {
+                                setRevealedPhones((prev) => ({
+                                  ...prev,
+                                  [selectedPhone]: res.data!.phone!,
+                                }));
+                                setRevealQuota({
+                                  used: res.data.revealsToday,
+                                  limit: res.data.revealsToday + res.data.remaining,
+                                });
+                              } else {
+                                setRevealError(res.data?.reason || res.error || "Cannot unlock phone number.");
+                                if (res.data) {
+                                  setRevealQuota({
+                                    used: res.data.revealsToday,
+                                    limit: res.data.revealsToday + res.data.remaining,
+                                  });
+                                }
+                              }
+                            } catch {
+                              setRevealError("Failed to unlock phone number.");
+                            } finally {
+                              setRevealingPhone(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black cursor-pointer disabled:opacity-50"
+                          title="Reveal real mobile number (100/day staff limit)"
+                        >
+                          <Eye size={10} />
+                          <span>{revealingPhone ? "Revealing…" : "Reveal"}</span>
+                        </button>
+                      )}
                       {contact?.location && (
                         <>
                           <span>•</span>
@@ -1115,7 +1156,7 @@ export function WhatsAppChatInbox() {
                           </span>
                         </>
                       )}
-                    </p>
+                    </div>
                   </div>
                 </div>
 

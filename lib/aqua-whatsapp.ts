@@ -292,12 +292,18 @@ export async function sendAquaWhatsAppMessage(input: {
   if (!to) return { ok: false, error: "Enter a valid Indian mobile number." };
 
   // Every proactive outbound message must respect opt-out + the 24h window.
-  // Text outside the window is silently upgraded to an approved template.
+  // Never silently replace a custom text message with dummy `information2` (#000000) placeholders.
   let mode: AquaSendMode = input.mode;
   if (!input.bypassOutboundGate) {
     const { canSendWhatsApp } = await import("@/lib/whatsapp-bot/pipeline/outbound-gate");
     const gate = await canSendWhatsApp(to, input.mode);
     if (!gate.allowed) return { ok: false, error: `Outbound gate blocked: ${gate.reason}` };
+    if (gate.mode === "template" && input.mode !== "template" && !input.templateId) {
+      return {
+        ok: false,
+        error: "24-hour WhatsApp window closed. Custom text cannot be sent without an approved template.",
+      };
+    }
     mode = gate.mode;
   }
 

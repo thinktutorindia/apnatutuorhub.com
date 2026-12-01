@@ -434,6 +434,9 @@ export async function saveTutorOnboardingAction(
     revalidatePath("/tutor/onboarding");
     revalidatePath("/tutor/profile");
     revalidatePath("/admin/users");
+    if (targetUserId) {
+      revalidatePath(`/admin/users/${targetUid}/edit`);
+    }
     return { success: true, step };
   } catch (err) {
     console.error("[saveTutorOnboardingAction] error:", err);

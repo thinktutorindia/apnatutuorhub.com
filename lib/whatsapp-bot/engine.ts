@@ -54,6 +54,7 @@ import {
   registerParentFromWhatsapp,
 } from "./auto-register";
 import { prisma } from "@/lib/prisma";
+import { computeAuditDiffs, serializeAuditDetails } from "@/lib/audit-diff";
 import { resolveLocationCoordinates } from "@/lib/geocoding";
 import { extractPublicLocality, isTill8thClass, leadSubjectsForClass, normalizeCanonicalClassLevel } from "@/lib/lead-utils";
 import { assessIntake, sealLeadEntry, type IntakeDraft } from "@/lib/whatsapp-bot/intake";
@@ -217,7 +218,7 @@ export function isValidEmailDomain(email: string): boolean {
 }
 
 function profileNotSavedReply(): string {
-  return `Your profile update could not be saved yet because no tutor account is linked to this WhatsApp number.\n\nPlease log in and update it here:\nhttps://apnatutorhub.com/tutor/profile`;
+  return `No tutor account is linked to this WhatsApp number yet.\n\nReply *1* to register as a Tutor in 30 seconds, or sign up here:\n👉 https://apnatutorhub.com/join-tutor`;
 }
 
 function isValidName(v: string): boolean {
@@ -826,6 +827,35 @@ export async function syncUserCredentialsInDb(params: {
 
     if (profileMissing) {
       return { ok: false, updatedFields, error: "No tutor profile for this WhatsApp number" };
+    }
+    if (updatedFields.length > 0) {
+      const targetUserId = tutorRow?.id || tutorUser?.id || params.phone;
+      const botChanges = computeAuditDiffs([
+        ...(params.name ? ([["Name", tutorRow?.name ?? tutorUser?.name ?? null, params.name.trim()]] as Array<[string, unknown, unknown]>) : []),
+        ...(params.email && isStrictValidEmail(params.email) ? ([["Email", tutorRow?.email ?? tutorUser?.email ?? null, params.email.trim().toLowerCase()]] as Array<[string, unknown, unknown]>) : []),
+        ...(updatedFields.includes("area") ? ([["City / Area", [tutorRow?.tutorProfile?.address, tutorRow?.tutorProfile?.city].filter(Boolean).join(", ") || null, [params.area, params.city].filter(Boolean).join(", ") || null]] as Array<[string, unknown, unknown]>) : []),
+        ...(updatedFields.includes("mode") ? ([["Teaching Mode", tutorRow?.tutorProfile?.teachingMode ?? null, params.mode ?? null]] as Array<[string, unknown, unknown]>) : []),
+        ...(updatedFields.includes("subjects") ? ([["Subjects", tutorRow?.tutorProfile?.subjects ?? [], finalSubjects]] as Array<[string, unknown, unknown]>) : []),
+        ...(updatedFields.includes("class") ? ([["Class Levels", tutorRow?.tutorProfile?.classLevels ?? [], finalClassLevels]] as Array<[string, unknown, unknown]>) : []),
+        ...(updatedFields.includes("password") ? ([["Password", "••••••", "Updated via WhatsApp"]] as Array<[string, unknown, unknown]>) : []),
+      ]);
+      if (botChanges.length > 0) {
+        prisma.auditLog.create({
+          data: {
+            adminId: "CHATBOT_SYSTEM",
+            action: "BOT_PROFILE_UPDATE",
+            entityType: "WhatsAppBot",
+            entityId: targetUserId,
+            details: serializeAuditDetails({
+              summary: `WhatsApp Chatbot updated ${updatedFields.join(", ")} for +${params.phone}`,
+              editorName: "WhatsApp Chatbot",
+              editorRole: "Automated Bot",
+              targetLabel: `${params.name || tutorRow?.name || tutorUser?.name || params.phone} (+${params.phone})`,
+              changes: botChanges,
+            }),
+          },
+        }).catch(() => {});
+      }
     }
     return { ok: true, updatedFields, finalSubjects, finalClassLevels };
   } catch (err: any) {
@@ -3308,14 +3338,21 @@ export async function processMessage(
     } else {
       const saved = await syncUserCredentialsInDb({ phone: session.phone, password: newPass });
       const userEmail = (data.email as string) || "your registered login";
+      if (saved.updatedFields.includes("password")) {
+        return {
+          reply: `Password updated successfully! 🔒\n\nYou can now log in using *${userEmail}* and your new password:\nhttps://apnatutorhub.com/login`,
+          nextStep: "DONE",
+          updatedData: clearUpdateRetry({ ...data, password: newPass }),
+          retries: 0,
+          quickReplies: ["My Profile 👤", "View Leads 📋", "MENU"],
+        };
+      }
       return {
-        reply: saved.updatedFields.includes("password")
-          ? `Password updated successfully! 🔒\n\nYou can now log in using *${userEmail}* and your new password:\nhttps://apnatutorhub.com/login`
-          : profileNotSavedReply(),
-        nextStep: "DONE",
-        updatedData: saved.updatedFields.includes("password") ? clearUpdateRetry({ ...data, password: newPass }) : clearUpdateRetry(data),
+        reply: `No account is registered with this WhatsApp number yet, so I've saved your chosen password for signup. 🔑\n\nReply *1* to register as a Tutor in 30 seconds, or sign up here:\n👉 https://apnatutorhub.com/join-tutor`,
+        nextStep: "WELCOME",
+        updatedData: clearUpdateRetry({ ...data, password: newPass }),
         retries: 0,
-        quickReplies: ["My Profile 👤", "View Leads 📋", "MENU"],
+        quickReplies: ["1️⃣ I'm a Tutor", "2️⃣ I'm a Parent"],
       };
     }
   }

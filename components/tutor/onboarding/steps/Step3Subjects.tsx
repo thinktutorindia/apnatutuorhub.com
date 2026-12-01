@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Loader2 } from "lucide-react";
 
 interface Props {
@@ -23,6 +23,10 @@ export function Step3Subjects({ formData, onNext, onBack, isLoading, isAdminMode
   const [subjects, setSubjects] = useState<string[]>(formData.subjects || []);
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setSubjects(formData.subjects || []);
+  }, [formData.subjects]);
 
   function toggleSubject(s: string) {
     setSubjects((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));

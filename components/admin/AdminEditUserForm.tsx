@@ -2,6 +2,7 @@
 
 import React, { useState, useTransition, useRef, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Save,
@@ -157,6 +158,7 @@ export function AdminEditUserForm({
   isSuperAdmin?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
+  const router = useRouter();
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -423,6 +425,10 @@ export function AdminEditUserForm({
   const [notifTitle, setNotifTitle] = useState("");
   const [notifMessage, setNotifMessage] = useState("");
   const [notifChannel, setNotifChannel] = useState<"ALL" | "WEB" | "EMAIL" | "SMS" | "WHATSAPP" | "PUSH">(initialChannel);
+  const [waMode, setWaMode] = useState<"text" | "template">("text");
+  const [waTemplateId, setWaTemplateId] = useState<string>("tutor_first_class_update");
+  const [waCustomTemplateId, setWaCustomTemplateId] = useState<string>("");
+  const [waPlaceholdersText, setWaPlaceholdersText] = useState<string>(user.name?.trim() || "Teacher");
   const [notifDeliveryReport, setNotifDeliveryReport] = useState<{ summary: string; success: boolean } | null>(null);
   const [isScheduleMode, setIsScheduleMode] = useState(false);
   const [scheduledAtDate, setScheduledAtDate] = useState("");
@@ -490,7 +496,29 @@ export function AdminEditUserForm({
 
   const handleSendNotification = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!notifTitle.trim() || !notifMessage.trim()) {
+    const usingWaTemplate =
+      (notifChannel === "WHATSAPP" || notifChannel === "ALL") && waMode === "template";
+    const resolvedTemplateId =
+      waTemplateId === "__custom__" ? waCustomTemplateId.trim() : waTemplateId.trim();
+    const resolvedPlaceholders = waPlaceholdersText
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (usingWaTemplate && !resolvedTemplateId) {
+      alert("Please select or enter an approved WhatsApp template ID.");
+      return;
+    }
+
+    const finalTitle =
+      notifTitle.trim() || (usingWaTemplate ? `WhatsApp Template: ${resolvedTemplateId}` : "");
+    const finalMessage =
+      notifMessage.trim() ||
+      (usingWaTemplate
+        ? `Sent approved template ${resolvedTemplateId}${resolvedPlaceholders.length ? ` (${resolvedPlaceholders.join(", ")})` : ""}.`
+        : "");
+
+    if (!finalTitle || !finalMessage) {
       alert("Please fill in both notification title and message.");
       return;
     }
@@ -499,10 +527,12 @@ export function AdminEditUserForm({
     startTransition(async () => {
       const res = await sendAdminCustomNotificationAction({
         targetUserId: user.id,
-        title: notifTitle,
-        message: notifMessage,
+        title: finalTitle,
+        message: finalMessage,
         channel: notifChannel,
         scheduledAt: isScheduleMode && scheduledAtDate ? scheduledAtDate : undefined,
+        waTemplateId: usingWaTemplate ? resolvedTemplateId : undefined,
+        waPlaceholders: usingWaTemplate ? resolvedPlaceholders : undefined,
       });
 
       if (!res.success) {
@@ -1103,6 +1133,22 @@ export function AdminEditUserForm({
             <TutorOnboardingWizard
               isAdminMode={true}
               targetUserId={user.id}
+              onStepSaved={(step, data) => {
+                if (Array.isArray(data.subjects)) {
+                  setTutorSubjects(data.subjects);
+                }
+                if (Array.isArray(data.classLevels)) {
+                  setTutorClassLevels(data.classLevels);
+                }
+                if (step === 3) {
+                  setSubjectFeedback({
+                    type: "success",
+                    message: "Subjects & class levels synced from Onboarding Form!",
+                  });
+                  setTimeout(() => setSubjectFeedback(null), 3000);
+                }
+                router.refresh();
+              }}
               profile={{
                 id: tutorProfile?.id || "",
                 onboardingStep: tutorProfile?.onboardingStep ?? 0,
@@ -1114,8 +1160,8 @@ export function AdminEditUserForm({
                 longitude: tutorProfile?.longitude ?? null,
                 gender: tutorProfile?.gender ?? "",
                 teachingStartYear: tutorProfile?.teachingStartYear ?? null,
-                subjects: tutorProfile?.subjects ?? [],
-                classLevels: tutorProfile?.classLevels ?? [],
+                subjects: tutorSubjects,
+                classLevels: tutorClassLevels,
                 teachingMode: tutorProfile?.teachingMode ?? "EITHER",
                 teachingRadius: tutorProfile?.teachingRadius ?? 10,
                 educationCourse: tutorProfile?.educationCourse ?? "",
@@ -1694,6 +1740,110 @@ export function AdminEditUserForm({
               </button>
             </div>
           </div>
+
+          {(notifChannel === "WHATSAPP" || notifChannel === "ALL") && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-extrabold text-emerald-950">
+                  WhatsApp Send Mode
+                </label>
+                <div className="inline-flex rounded-xl bg-white p-1 border border-emerald-200 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setWaMode("text")}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer ${
+                      waMode === "text"
+                        ? "bg-emerald-600 text-white"
+                        : "text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    💬 Custom Text (24h Window)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWaMode("template")}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer ${
+                      waMode === "template"
+                        ? "bg-emerald-600 text-white"
+                        : "text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    📋 Approved Template (Anytime)
+                  </button>
+                </div>
+              </div>
+
+              {waMode === "template" && (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-extrabold text-slate-700">
+                      Select Approved WhatsApp Template *
+                    </label>
+                    <select
+                      value={waTemplateId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setWaTemplateId(val);
+                        if (val === "tutor_first_class_update") {
+                          setWaPlaceholdersText(user.name?.trim() || "Teacher");
+                          setNotifTitle("First Class Update — No Upfront Fee");
+                          setNotifMessage(
+                            `Hello ${user.name?.trim() || "Teacher"}, Your ApnaTutorHub tutor registration is active. No upfront payment is required for your first class allotment. A platform service fee of 50% of the first month's tuition fee applies only after a class is finalized.`
+                          );
+                        } else if (val === "tuition_enquiry_direct" || val === "tutor_location_details") {
+                          setWaPlaceholdersText("");
+                        }
+                      }}
+                      className="w-full rounded-xl px-3.5 py-2.5 text-xs text-slate-900 bg-white border border-emerald-200 font-bold outline-none focus:border-emerald-500"
+                    >
+                      <option value="tutor_first_class_update">
+                        tutor_first_class_update — Zero Upfront First Class Update (1 var: Name)
+                      </option>
+                      <option value="tuition_enquiry_direct">
+                        tuition_enquiry_direct — Tuition Enquiry Alert (Direct)
+                      </option>
+                      <option value="tutor_location_details">
+                        tutor_location_details — Tutor Location &amp; Student Details
+                      </option>
+                      <option value="information2">
+                        information2 — Default Tuition Enquiry Alert (8 vars)
+                      </option>
+                      <option value="__custom__">
+                        Other Approved Template ID...
+                      </option>
+                    </select>
+                  </div>
+
+                  {waTemplateId === "__custom__" && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-extrabold text-slate-700">
+                        Custom Approved Template Name / ID *
+                      </label>
+                      <input
+                        value={waCustomTemplateId}
+                        onChange={(e) => setWaCustomTemplateId(e.target.value)}
+                        placeholder="e.g. tutor_first_class_update"
+                        className="w-full rounded-xl px-3.5 py-2.5 text-xs text-slate-900 bg-white border border-emerald-200 font-bold outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-extrabold text-slate-700">
+                      Template Variables / Placeholders (one per line for {"{{1}}"}, {"{{2}}"}...)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={waPlaceholdersText}
+                      onChange={(e) => setWaPlaceholdersText(e.target.value)}
+                      placeholder={"Line 1 -> {{1}} (e.g. Tutor Name)\nLine 2 -> {{2}} (if template has more)"}
+                      className="w-full rounded-xl p-3 text-xs text-slate-900 bg-white border border-emerald-200 font-bold outline-none focus:border-emerald-500 resize-none"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs font-extrabold text-slate-700">Notification Title *</label>

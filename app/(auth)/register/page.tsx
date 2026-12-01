@@ -18,6 +18,7 @@ function RegisterFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const roleParam = searchParams.get("role");
+  const srcParam = (searchParams.get("src") || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "_");
   const initialRole = roleParam === "tutor" ? "TUTOR" : "PARENT";
   const [selectedRole, setSelectedRole] = React.useState<string>(initialRole);
   const [prevRoleParam, setPrevRoleParam] = React.useState<string | null>(roleParam);
@@ -58,8 +59,9 @@ function RegisterFormContent() {
 
   function pickRole(role: "PARENT" | "TUTOR") {
     setSelectedRole(role);
-    const url = role === "TUTOR" ? "/register?role=tutor" : "/register?role=parent";
-    router.replace(url);
+    const qs = new URLSearchParams({ role: role === "TUTOR" ? "tutor" : "parent" });
+    if (srcParam) qs.set("src", srcParam);
+    router.replace(`/register?${qs.toString()}`);
   }
 
   return (
@@ -294,6 +296,12 @@ function RegisterFormContent() {
               I have a referral code
             </button>
           )}
+
+          <input
+            type="hidden"
+            name="signupSource"
+            value={srcParam ? `LINK:${srcParam}` : ""}
+          />
 
           <button
             type="submit"

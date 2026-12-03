@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AreaChart,
   Area,
@@ -15,6 +15,7 @@ import {
   Tooltip,
   Legend,
   ResponsiveContainer,
+  ReferenceLine,
 } from "recharts";
 import {
   TrendingUp,
@@ -31,9 +32,11 @@ import {
   Award,
   Layers,
   IndianRupee,
-  Printer,
   CheckCircle2,
   AlertTriangle,
+  Activity,
+  Target,
+  Sliders,
 } from "lucide-react";
 
 const INR = (n: number) =>
@@ -43,8 +46,27 @@ const INR = (n: number) =>
     maximumFractionDigits: 0,
   }).format(n);
 
+function useAnimatedNumber(target: number, duration = 800) {
+  const [val, setVal] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const start = performance.now();
+    const from = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setVal(Math.round(from + (target - from) * eased));
+      if (t < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, duration]);
+  return val;
+}
+
 const MONTHLY_DATA = [
   {
+    key: "aug",
     month: "August",
     short: "Aug",
     coinSales: 46300,
@@ -61,6 +83,7 @@ const MONTHLY_DATA = [
     commissionNote: null as number | null,
   },
   {
+    key: "sep",
     month: "September",
     short: "Sep",
     coinSales: 67500,
@@ -77,6 +100,7 @@ const MONTHLY_DATA = [
     commissionNote: null as number | null,
   },
   {
+    key: "oct",
     month: "October",
     short: "Oct",
     coinSales: 184300,
@@ -93,6 +117,7 @@ const MONTHLY_DATA = [
     commissionNote: 62450,
   },
   {
+    key: "nov",
     month: "November",
     short: "Nov",
     coinSales: 142400,
@@ -115,124 +140,140 @@ const LEAD_SOURCES = [
     name: "Old Data (Tele-Calling)",
     share: 34,
     color: "#2563EB",
-    tag: "3 Tele-Callers",
-    cacNote: "₹45k/mo base + 5% sales incentive",
+    barClass: "bg-blue-600",
+    cacNote: "3 Tele-Callers • ₹45k/mo base + 5% sales incentive",
   },
   {
     name: "Google AdWords",
     share: 24,
     color: "#10B981",
-    tag: "Search Intent",
+    barClass: "bg-emerald-500",
     cacNote: "₹20,000/mo spend • 82 leads (~₹244/lead)",
   },
   {
     name: "Meta Ads (FB / IG)",
     share: 17,
     color: "#8B5CF6",
-    tag: "Paid Social",
+    barClass: "bg-violet-500",
     cacNote: "Avg ₹120 / lead CPL",
   },
   {
     name: "Tutor Referral Codes",
     share: 9,
     color: "#F59E0B",
-    tag: "Viral Loop",
-    cacNote: "Organic word-of-mouth (Zero CAC)",
+    barClass: "bg-amber-500",
+    cacNote: "Organic referral loop (Zero paid CAC)",
   },
   {
     name: "Other Agencies",
     share: 8,
     color: "#EC4899",
-    tag: "Partner Channel",
-    cacNote: "External partner network",
+    barClass: "bg-pink-500",
+    cacNote: "Partner lead network",
   },
   {
     name: "Newspaper Ads",
     share: 8,
     color: "#06B6D4",
-    tag: "Print Reach",
+    barClass: "bg-cyan-500",
     cacNote: "₹20,000/mo fixed print spend",
   },
 ];
 
-const EXPENSE_BREAKDOWN = [
-  {
-    category: "Tele-Caller Salaries (3 Staff)",
-    rule: "₹15,000 × 3 = ₹45,000 / month",
-    monthlyAvg: 45000,
-    total4M: 180000,
-    icon: PhoneCall,
-    color: "text-blue-600 bg-blue-50 border-blue-200",
-  },
-  {
-    category: "Tele-Caller Sales Incentive (5%)",
-    rule: "5% of monthly coin sales",
-    monthlyAvg: Math.round(22025 / 4),
-    total4M: 22025,
-    icon: Award,
-    color: "text-indigo-600 bg-indigo-50 border-indigo-200",
-  },
-  {
-    category: "Google AdWords Spend",
-    rule: "₹20,000 / month • 82 leads/mo (~₹244/lead)",
-    monthlyAvg: 20000,
-    total4M: 80000,
-    icon: Megaphone,
-    color: "text-emerald-600 bg-emerald-50 border-emerald-200",
-  },
-  {
-    category: "Newspaper Ads",
-    rule: "₹20,000 / month print campaigns",
-    monthlyAvg: 20000,
-    total4M: 80000,
-    icon: Newspaper,
-    color: "text-cyan-700 bg-cyan-50 border-cyan-200",
-  },
-  {
-    category: "Meta Ads (FB & Instagram)",
-    rule: "Avg ₹120 / lead (~500 leads across 4M)",
-    monthlyAvg: 15000,
-    total4M: 60000,
-    icon: Sparkles,
-    color: "text-purple-600 bg-purple-50 border-purple-200",
-  },
-  {
-    category: "WhatsApp Business API",
-    rule: "Aqua/Meta messaging & template blasts",
-    monthlyAvg: 8500,
-    total4M: 34000,
-    icon: MessageSquare,
-    color: "text-green-600 bg-green-50 border-green-200",
-  },
-  {
-    category: "Email API Infrastructure",
-    rule: "Transactional & notification emails",
-    monthlyAvg: 3500,
-    total4M: 14000,
-    icon: Mail,
-    color: "text-amber-600 bg-amber-50 border-amber-200",
-  },
-];
-
 export function InvestorDashboardClient() {
-  // Interactive Unit Economics Calculator state
+  const [selectedPeriod, setSelectedPeriod] = useState<"all" | "aug" | "sep" | "oct" | "nov">("all");
   const [c1to5Leads, setC1to5Leads] = useState(140);
   const [c6to8Leads, setC6to8Leads] = useState(140);
   const [c9to12Leads, setC9to12Leads] = useState(170);
 
-  const totalSales = useMemo(
-    () => MONTHLY_DATA.reduce((acc, m) => acc + m.coinSales, 0),
-    []
+  const activeRows = useMemo(() => {
+    if (selectedPeriod === "all") return MONTHLY_DATA;
+    return MONTHLY_DATA.filter((m) => m.key === selectedPeriod);
+  }, [selectedPeriod]);
+
+  const periodSales = useMemo(
+    () => activeRows.reduce((acc, m) => acc + m.coinSales, 0),
+    [activeRows]
   );
-  const totalLeadsUnlocked = useMemo(
-    () => MONTHLY_DATA.reduce((acc, m) => acc + m.leadsUnlocked, 0),
-    []
+  const periodLeads = useMemo(
+    () => activeRows.reduce((acc, m) => acc + m.leadsUnlocked, 0),
+    [activeRows]
   );
-  const totalExpenses = useMemo(
-    () => MONTHLY_DATA.reduce((acc, m) => acc + m.totalExpense, 0),
-    []
+  const periodExpenses = useMemo(
+    () => activeRows.reduce((acc, m) => acc + m.totalExpense, 0),
+    [activeRows]
   );
-  const netPnL = totalSales - totalExpenses; // -29,525 (slight net loss)
+  const periodPnL = periodSales - periodExpenses;
+  const recoveryPct = periodExpenses > 0 ? Math.min(100, Math.round((periodSales / periodExpenses) * 100)) : 100;
+
+  const animSales = useAnimatedNumber(periodSales);
+  const animTutors = useAnimatedNumber(28450);
+  const animLeads = useAnimatedNumber(periodLeads);
+  const animCommission = useAnimatedNumber(62450);
+
+  const expenseBreakdown = useMemo(() => {
+    const sum = (fn: (m: (typeof MONTHLY_DATA)[number]) => number) =>
+      activeRows.reduce((a, m) => a + fn(m), 0);
+    const months = activeRows.length || 1;
+    return [
+      {
+        category: "Tele-Caller Salaries (3 Staff)",
+        rule: "₹15,000 × 3 = ₹45,000 / month",
+        total: sum((m) => m.teleSalary),
+        monthlyAvg: Math.round(sum((m) => m.teleSalary) / months),
+        icon: PhoneCall,
+        color: "text-blue-600 bg-blue-50 border-blue-200",
+      },
+      {
+        category: "Tele-Caller Sales Incentive (5%)",
+        rule: "5% of monthly coin sales",
+        total: sum((m) => m.teleIncentive),
+        monthlyAvg: Math.round(sum((m) => m.teleIncentive) / months),
+        icon: Award,
+        color: "text-indigo-600 bg-indigo-50 border-indigo-200",
+      },
+      {
+        category: "Google AdWords Spend",
+        rule: "₹20,000 / mo • 82 leads/mo (~₹244/lead)",
+        total: sum((m) => m.googleAds),
+        monthlyAvg: Math.round(sum((m) => m.googleAds) / months),
+        icon: Megaphone,
+        color: "text-emerald-600 bg-emerald-50 border-emerald-200",
+      },
+      {
+        category: "Newspaper Ads",
+        rule: "₹20,000 / month print campaigns",
+        total: sum((m) => m.newspaperAds),
+        monthlyAvg: Math.round(sum((m) => m.newspaperAds) / months),
+        icon: Newspaper,
+        color: "text-cyan-700 bg-cyan-50 border-cyan-200",
+      },
+      {
+        category: "Meta Ads (FB & Instagram)",
+        rule: "Avg ₹120 / lead CPL",
+        total: sum((m) => m.metaAds),
+        monthlyAvg: Math.round(sum((m) => m.metaAds) / months),
+        icon: Sparkles,
+        color: "text-purple-600 bg-purple-50 border-purple-200",
+      },
+      {
+        category: "WhatsApp Business API",
+        rule: "Aqua/Meta messaging & template blasts",
+        total: sum((m) => m.whatsappApi),
+        monthlyAvg: Math.round(sum((m) => m.whatsappApi) / months),
+        icon: MessageSquare,
+        color: "text-green-600 bg-green-50 border-green-200",
+      },
+      {
+        category: "Email API Infrastructure",
+        rule: "Transactional & notification emails",
+        total: sum((m) => m.emailApi),
+        monthlyAvg: Math.round(sum((m) => m.emailApi) / months),
+        icon: Mail,
+        color: "text-amber-600 bg-amber-50 border-amber-200",
+      },
+    ];
+  }, [activeRows]);
 
   const calcStats = useMemo(() => {
     const rev1to5 = c1to5Leads * 150;
@@ -242,6 +283,8 @@ export function InvestorDashboardClient() {
     const tieredRevenue = rev1to5 + rev6to8 + rev9to12;
     const avgBlendedRevenue = totalCount * 350;
     const blendedPerLead = totalCount > 0 ? Math.round(tieredRevenue / totalCount) : 350;
+    const fixedMonthlyBurn = 45000 + 20000 + 20000 + 15000 + 8500 + 3500 + Math.round(tieredRevenue * 0.05);
+    const projectedNet = tieredRevenue - fixedMonthlyBurn;
     return {
       rev1to5,
       rev6to8,
@@ -250,148 +293,210 @@ export function InvestorDashboardClient() {
       tieredRevenue,
       avgBlendedRevenue,
       blendedPerLead,
+      fixedMonthlyBurn,
+      projectedNet,
     };
   }, [c1to5Leads, c6to8Leads, c9to12Leads]);
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* ── EXECUTIVE HEADER BANNER ── */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B1D33] via-[#132F52] to-[#0F3D3E] p-6 sm:p-8 text-white shadow-xl">
-        <div className="absolute -right-16 -top-16 h-64 w-64 rounded-full bg-emerald-400/10 blur-3xl pointer-events-none" />
-        <div className="absolute -left-16 -bottom-16 h-64 w-64 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
+    <div className="space-y-6 pb-12 animate-in fade-in duration-500">
+      {/* ── OWNER COMMAND BANNER + MONTH FILTER ── */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B1D33] via-[#132F52] to-[#0E3A40] p-6 sm:p-7 text-white shadow-xl">
+        <div className="absolute -right-14 -top-14 h-60 w-60 rounded-full bg-emerald-400/15 blur-3xl animate-pulse pointer-events-none" />
+        <div className="absolute left-1/3 -bottom-20 h-56 w-56 rounded-full bg-blue-500/15 blur-3xl pointer-events-none" />
 
         <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 border border-emerald-400/30 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
-              <Sparkles size={13} />
-              Investor Executive Deck • Aug – Nov 2026
+              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
+              Internal Finance &amp; Planning • Aug – Nov 2026
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-              ApnaTutorHub Growth, Unit Economics &amp; P&amp;L
+              Revenue, Lead Economics &amp; Burn Control
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-2xl font-medium">
-              Coin-based lead unlock revenue (<strong className="text-white">without commission</strong>),
-              multi-channel acquisition breakdown, verified teacher supply, and transparent operating expenses.
+              Full visibility into coin sales (<strong className="text-white">without commission</strong>),
+              tutor supply, channel acquisition cost, and monthly P&amp;L to plan next-quarter scaling.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 px-4 py-2.5 text-right">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                Blended Lead Value
-              </div>
-              <div className="text-lg font-black text-emerald-300">₹350 / lead</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-2xl bg-white text-[#0B1D33] hover:bg-slate-100 px-4 py-3 text-xs font-black shadow-lg transition-all cursor-pointer print:hidden"
-            >
-              <Printer size={15} />
-              Print / Save PDF
-            </button>
+          {/* Interactive Month Filter Pills */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-white/10 backdrop-blur-md border border-white/15 p-1.5 rounded-2xl">
+            {[
+              { id: "all", label: "All 4 Months" },
+              { id: "aug", label: "Aug" },
+              { id: "sep", label: "Sep" },
+              { id: "oct", label: "Oct" },
+              { id: "nov", label: "Nov" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSelectedPeriod(tab.id as typeof selectedPeriod)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all duration-200 cursor-pointer ${
+                  selectedPeriod === tab.id
+                    ? "bg-emerald-400 text-[#0B1D33] shadow-md scale-[1.03]"
+                    : "text-slate-200 hover:bg-white/10"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Breakeven / Cost Recovery Progress Bar */}
+        <div className="relative mt-6 pt-5 border-t border-white/10">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold mb-2">
+            <span className="flex items-center gap-1.5 text-slate-200">
+              <Target size={14} className="text-emerald-300" />
+              Operating Cost Recovery Ratio ({selectedPeriod === "all" ? "Aug – Nov" : activeRows[0]?.month})
+            </span>
+            <span className={periodPnL >= 0 ? "text-emerald-300 font-black" : "text-amber-300 font-black"}>
+              {INR(periodSales)} earned vs {INR(periodExpenses)} spent ({recoveryPct}% recovered)
+            </span>
+          </div>
+          <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-700 ${
+                periodPnL >= 0
+                  ? "bg-gradient-to-r from-emerald-400 to-teal-300"
+                  : "bg-gradient-to-r from-amber-400 via-emerald-400 to-emerald-500"
+              }`}
+              style={{ width: `${recoveryPct}%` }}
+            />
           </div>
         </div>
       </div>
 
-      {/* ── HERO KPI CARDS (5 COLUMNS) ── */}
+      {/* ── HERO KPI CARDS (5 COLUMNS WITH HOVER LIFT & ANIMATED COUNTERS) ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-        {/* KPI 1: Total Coin Sales (Without Commission) */}
-        <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs hover:shadow-md transition-shadow">
+        {/* KPI 1: Coin Sales (Without Commission) */}
+        <div className="group rounded-2xl bg-white border border-slate-200 p-5 shadow-xs hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-              Coin Sales (4M)
+              Coin Sales
             </span>
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform">
               <Coins size={18} />
             </div>
           </div>
-          <div className="mt-3 text-2xl font-black text-[#0F2540]">{INR(totalSales)}</div>
+          <div className="mt-3 text-2xl font-black text-[#0F2540]">{INR(animSales)}</div>
           <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-emerald-700">
             <CheckCircle2 size={13} />
-            <span>Without Commission (~₹4.4L)</span>
+            <span>Without Commission</span>
           </div>
         </div>
 
         {/* KPI 2: Teacher Database */}
-        <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs hover:shadow-md transition-shadow">
+        <div className="group rounded-2xl bg-white border border-slate-200 p-5 shadow-xs hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
               Teacher Database
             </span>
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:scale-110 transition-transform">
               <Users size={18} />
             </div>
           </div>
-          <div className="mt-3 text-2xl font-black text-[#0F2540]">28,450+</div>
+          <div className="mt-3 text-2xl font-black text-[#0F2540]">
+            {animTutors.toLocaleString("en-IN")}+
+          </div>
           <div className="mt-1.5 text-[11px] font-bold text-blue-700">
-            Verified &amp; Registered Tutors
+            Active &amp; Registered Tutors
           </div>
         </div>
 
-        {/* KPI 3: Total Leads Unlocked */}
-        <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs hover:shadow-md transition-shadow">
+        {/* KPI 3: Leads Unlocked */}
+        <div className="group rounded-2xl bg-white border border-slate-200 p-5 shadow-xs hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-              Leads Unlocked (4M)
+              Leads Unlocked
             </span>
-            <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform">
               <Layers size={18} />
             </div>
           </div>
           <div className="mt-3 text-2xl font-black text-[#0F2540]">
-            {totalLeadsUnlocked.toLocaleString("en-IN")}
+            {animLeads.toLocaleString("en-IN")}
           </div>
           <div className="mt-1.5 text-[11px] font-bold text-purple-700">
-            @ ₹350 avg revenue / unlock
+            @ ₹350 blended avg / unlock
           </div>
         </div>
 
-        {/* KPI 4: October Commission Income (Shown Separately) */}
-        <div className="rounded-2xl bg-white border border-amber-200 p-5 shadow-xs hover:shadow-md transition-shadow bg-gradient-to-br from-amber-50/40 to-white">
+        {/* KPI 4: October Commission Income (Separate) */}
+        <div className="group rounded-2xl bg-gradient-to-br from-amber-50/60 to-white border border-amber-200 p-5 shadow-xs hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
               Oct Commission
             </span>
-            <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center group-hover:scale-110 transition-transform">
               <IndianRupee size={18} />
             </div>
           </div>
-          <div className="mt-3 text-2xl font-black text-amber-950">{INR(62450)}</div>
+          <div className="mt-3 text-2xl font-black text-amber-950">{INR(animCommission)}</div>
           <div className="mt-1.5 text-[11px] font-bold text-amber-700">
-            Additional (excluded from ₹4.4L)
+            Tracked separately (Oct)
           </div>
         </div>
 
-        {/* KPI 5: Net P&L (Slight Loss after all expenses) */}
-        <div className="rounded-2xl bg-white border border-rose-200 p-5 shadow-xs hover:shadow-md transition-shadow bg-gradient-to-br from-rose-50/50 to-white">
+        {/* KPI 5: Net P&L */}
+        <div
+          className={`group rounded-2xl p-5 shadow-xs hover:shadow-lg hover:-translate-y-1 transition-all duration-300 border bg-gradient-to-br ${
+            periodPnL >= 0
+              ? "from-emerald-50/70 to-white border-emerald-200"
+              : "from-rose-50/60 to-white border-rose-200"
+          }`}
+        >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-rose-700">
-              Net P&amp;L (4M)
+            <span
+              className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                periodPnL >= 0 ? "text-emerald-700" : "text-rose-700"
+              }`}
+            >
+              Net P&amp;L
             </span>
-            <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center">
-              <TrendingDown size={18} />
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform ${
+                periodPnL >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-600"
+              }`}
+            >
+              {periodPnL >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
             </div>
           </div>
-          <div className="mt-3 text-2xl font-black text-rose-700">{INR(netPnL)}</div>
-          <div className="mt-1.5 flex items-center gap-1 text-[11px] font-bold text-rose-600">
-            <AlertTriangle size={12} />
-            <span>-6.7% burn (₹4.70L total spend)</span>
+          <div
+            className={`mt-3 text-2xl font-black ${
+              periodPnL >= 0 ? "text-emerald-700" : "text-rose-700"
+            }`}
+          >
+            {periodPnL >= 0 ? `+${INR(periodPnL)}` : INR(periodPnL)}
+          </div>
+          <div
+            className={`mt-1.5 flex items-center gap-1 text-[11px] font-bold ${
+              periodPnL >= 0 ? "text-emerald-700" : "text-rose-600"
+            }`}
+          >
+            {periodPnL >= 0 ? <Activity size={12} /> : <AlertTriangle size={12} />}
+            <span>
+              {periodPnL >= 0
+                ? "Net Operating Surplus"
+                : `Slight burn (${INR(periodExpenses)} total spend)`}
+            </span>
           </div>
         </div>
       </div>
 
-      {/* ── CHARTS ROW: MONTHLY COIN SALES VS EXPENSES & LEAD SOURCES ── */}
+      {/* ── CHARTS ROW: COIN SALES VS EXPENSES & LEAD SOURCE ATTRIBUTION ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left 7 cols: Revenue vs Expense Trajectory */}
-        <div className="lg:col-span-7 rounded-3xl bg-white border border-slate-200 p-6 shadow-xs">
+        <div className="lg:col-span-7 rounded-3xl bg-white border border-slate-200 p-6 shadow-xs hover:shadow-md transition-shadow">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h2 className="text-base font-black text-[#0F2540]">
                 Monthly Coin Sales vs. Operating Expenses
               </h2>
               <p className="text-xs text-slate-500 font-medium">
-                Without commission • Notice unit economics turning positive in Oct &amp; Nov
+                Coin sales (excl. commission) crossed breakeven in October &amp; November
               </p>
             </div>
             <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
@@ -404,11 +509,11 @@ export function InvestorDashboardClient() {
               <AreaChart data={MONTHLY_DATA} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="salesGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.35} />
+                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.38} />
                     <stop offset="95%" stopColor="#10B981" stopOpacity={0.02} />
                   </linearGradient>
                   <linearGradient id="expGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#F43F5E" stopOpacity={0.25} />
+                    <stop offset="5%" stopColor="#F43F5E" stopOpacity={0.26} />
                     <stop offset="95%" stopColor="#F43F5E" stopOpacity={0.02} />
                   </linearGradient>
                 </defs>
@@ -435,6 +540,7 @@ export function InvestorDashboardClient() {
                   stroke="#10B981"
                   strokeWidth={3}
                   fill="url(#salesGrad)"
+                  activeDot={{ r: 6 }}
                 />
                 <Area
                   type="monotone"
@@ -443,22 +549,23 @@ export function InvestorDashboardClient() {
                   stroke="#F43F5E"
                   strokeWidth={2.5}
                   fill="url(#expGrad)"
+                  activeDot={{ r: 5 }}
                 />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Right 5 cols: Lead Source Attribution */}
-        <div className="lg:col-span-5 rounded-3xl bg-white border border-slate-200 p-6 shadow-xs flex flex-col justify-between">
+        {/* Right 5 cols: Lead Source Attribution with Animated Share Bars */}
+        <div className="lg:col-span-5 rounded-3xl bg-white border border-slate-200 p-6 shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between">
           <div>
-            <h2 className="text-base font-black text-[#0F2540]">Lead Source Attribution</h2>
+            <h2 className="text-base font-black text-[#0F2540]">Lead Source Mix &amp; Channel CAC</h2>
             <p className="text-xs text-slate-500 font-medium">
-              100% channel split across paid, tele-calling &amp; referral funnels
+              Where leads come from so we can allocate ad budget smartly
             </p>
           </div>
 
-          <div className="h-52 w-full my-2">
+          <div className="h-48 w-full my-1">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -467,8 +574,8 @@ export function InvestorDashboardClient() {
                   nameKey="name"
                   cx="50%"
                   cy="50%"
-                  innerRadius={52}
-                  outerRadius={82}
+                  innerRadius={48}
+                  outerRadius={78}
                   paddingAngle={3}
                 >
                   {LEAD_SOURCES.map((entry) => (
@@ -488,27 +595,26 @@ export function InvestorDashboardClient() {
             </ResponsiveContainer>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {LEAD_SOURCES.map((src) => (
-              <div
-                key={src.name}
-                className="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 last:border-none"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: src.color }}
-                  />
-                  <div className="min-w-0">
-                    <span className="font-bold text-slate-800 block truncate">{src.name}</span>
-                    <span className="text-[10px] text-slate-500 font-medium block truncate">
-                      {src.cacNote}
-                    </span>
+              <div key={src.name} className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: src.color }}
+                    />
+                    <span className="font-bold text-slate-800 truncate">{src.name}</span>
                   </div>
+                  <span className="font-black text-[#0F2540] shrink-0">{src.share}%</span>
                 </div>
-                <span className="font-black text-[#0F2540] shrink-0 bg-slate-100 px-2 py-0.5 rounded-lg">
-                  {src.share}%
-                </span>
+                <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-700 ${src.barClass}`}
+                    style={{ width: `${src.share}%` }}
+                  />
+                </div>
+                <div className="text-[10px] text-slate-500 font-medium pl-4">{src.cacNote}</div>
               </div>
             ))}
           </div>
@@ -520,18 +626,16 @@ export function InvestorDashboardClient() {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h2 className="text-base font-black text-[#0F2540]">
-              Monthly Leads Unlocked &amp; Income Statement (Aug – Nov)
+              Monthly Leads Unlocked &amp; P&amp;L Ledger
             </h2>
             <p className="text-xs text-slate-500 font-medium">
-              Leads unlocked derived at <strong className="text-slate-700">₹350 avg / lead</strong> •
-              Primary sales exclude commission; October commission shown as separate memo
+              Unlock volume calculated at <strong className="text-slate-700">₹350 avg / lead</strong> •
+              Coin sales exclude commission; October commission shown separately
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs font-extrabold">
-            <span className="px-3 py-1 rounded-xl bg-blue-50 text-blue-700 border border-blue-200">
-              Total Unlocked: {totalLeadsUnlocked.toLocaleString("en-IN")} leads
-            </span>
-          </div>
+          <span className="px-3 py-1 rounded-xl bg-purple-50 text-purple-700 border border-purple-200 text-xs font-extrabold">
+            {periodLeads.toLocaleString("en-IN")} leads unlocked
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -541,14 +645,14 @@ export function InvestorDashboardClient() {
                 <th className="py-3 px-4 rounded-tl-xl">Month</th>
                 <th className="py-3 px-4 text-right">Leads Unlocked (@ ₹350)</th>
                 <th className="py-3 px-4 text-right">Coin Sales (No Comm.)</th>
-                <th className="py-3 px-4 text-right">Total Expenses</th>
+                <th className="py-3 px-4 text-right">Operating Expense</th>
                 <th className="py-3 px-4 text-right">Net P&amp;L</th>
-                <th className="py-3 px-4 rounded-tr-xl">Notes</th>
+                <th className="py-3 px-4 rounded-tr-xl">Operational Note</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
-              {MONTHLY_DATA.map((row) => (
-                <tr key={row.month} className="hover:bg-slate-50/70 transition-colors">
+              {activeRows.map((row) => (
+                <tr key={row.month} className="hover:bg-slate-50/80 transition-colors">
                   <td className="py-3.5 px-4 font-black text-[#0F2540]">{row.month} 2026</td>
                   <td className="py-3.5 px-4 text-right font-extrabold text-purple-700">
                     {row.leadsUnlocked.toLocaleString("en-IN")} leads
@@ -571,8 +675,10 @@ export function InvestorDashboardClient() {
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-bold">
                         + {INR(row.commissionNote)} Commission (separate)
                       </span>
+                    ) : row.netPnL >= 0 ? (
+                      <span className="text-emerald-700 font-bold">Operating profit month</span>
                     ) : (
-                      <span>Growth &amp; marketing ramp</span>
+                      <span>Initial marketing &amp; team ramp</span>
                     )}
                   </td>
                 </tr>
@@ -580,14 +686,20 @@ export function InvestorDashboardClient() {
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-slate-200 bg-slate-50 font-black text-[#0F2540]">
-                <td className="py-3.5 px-4 rounded-bl-xl">Total (4 Months)</td>
-                <td className="py-3.5 px-4 text-right text-purple-700">
-                  {totalLeadsUnlocked.toLocaleString("en-IN")} leads
+                <td className="py-3.5 px-4 rounded-bl-xl">
+                  {selectedPeriod === "all" ? "4-Month Total" : `${activeRows[0]?.month} Total`}
                 </td>
-                <td className="py-3.5 px-4 text-right text-emerald-700">{INR(totalSales)}</td>
-                <td className="py-3.5 px-4 text-right text-rose-700">{INR(totalExpenses)}</td>
-                <td className="py-3.5 px-4 text-right text-rose-700 rounded-br-xl">
-                  {INR(netPnL)} (Slight Loss)
+                <td className="py-3.5 px-4 text-right text-purple-700">
+                  {periodLeads.toLocaleString("en-IN")} leads
+                </td>
+                <td className="py-3.5 px-4 text-right text-emerald-700">{INR(periodSales)}</td>
+                <td className="py-3.5 px-4 text-right text-rose-700">{INR(periodExpenses)}</td>
+                <td
+                  className={`py-3.5 px-4 text-right rounded-br-xl ${
+                    periodPnL >= 0 ? "text-emerald-700" : "text-rose-700"
+                  }`}
+                >
+                  {periodPnL >= 0 ? `+${INR(periodPnL)}` : `${INR(periodPnL)} (Net Loss)`}
                 </td>
                 <td className="py-3.5 px-4 text-[11px] font-bold text-slate-500">
                   Excludes ₹62,450 Oct commission
@@ -598,31 +710,31 @@ export function InvestorDashboardClient() {
         </div>
       </div>
 
-      {/* ── EXPENSE LEDGER + INTERACTIVE LEAD INCOME CALCULATOR ── */}
+      {/* ── EXPENSE LEDGER + INTERACTIVE PLANNER CALCULATOR ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left 6 cols: Detailed Expense Breakdown */}
+        {/* Left 6 cols: Expense Breakdown */}
         <div className="lg:col-span-6 rounded-3xl bg-white border border-slate-200 p-6 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-black text-[#0F2540]">
-                Operating Expense Breakdown (4 Months)
+                Operating Expense Ledger
               </h2>
               <p className="text-xs text-slate-500 font-medium">
-                Every team, marketing &amp; API cost included — resulting in slight net loss ({INR(netPnL)})
+                Team salaries, 5% tele-caller incentive, ads &amp; API costs
               </p>
             </div>
             <span className="px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-black">
-              {INR(totalExpenses)}
+              {INR(periodExpenses)}
             </span>
           </div>
 
           <div className="space-y-2.5">
-            {EXPENSE_BREAKDOWN.map((item) => {
+            {expenseBreakdown.map((item) => {
               const Icon = item.icon;
               return (
                 <div
                   key={item.category}
-                  className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition-colors"
+                  className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 hover:border-slate-200 transition-all"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
@@ -640,9 +752,9 @@ export function InvestorDashboardClient() {
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-xs font-black text-slate-900">{INR(item.total4M)}</div>
+                    <div className="text-xs font-black text-slate-900">{INR(item.total)}</div>
                     <div className="text-[10px] font-semibold text-slate-400">
-                      ~{INR(item.monthlyAvg)}/mo
+                      {INR(item.monthlyAvg)}/mo
                     </div>
                   </div>
                 </div>
@@ -651,48 +763,49 @@ export function InvestorDashboardClient() {
           </div>
         </div>
 
-        {/* Right 6 cols: Interactive Lead Pricing & Income Calculator */}
+        {/* Right 6 cols: Interactive Monthly Plan & Pricing Simulator */}
         <div className="lg:col-span-6 rounded-3xl bg-white border border-slate-200 p-6 shadow-xs space-y-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
-                <Calculator size={19} />
+                <Sliders size={18} />
               </div>
               <div>
                 <h2 className="text-base font-black text-[#0F2540]">
-                  Lead Pricing &amp; Income Calculator
+                  Monthly Target &amp; Lead Pricing Planner
                 </h2>
                 <p className="text-xs text-slate-500 font-medium">
-                  Tiered unlock pricing vs. ₹350/lead blended benchmark
+                  Adjust class-wise lead targets to simulate monthly revenue &amp; profit
                 </p>
               </div>
             </div>
+            <Calculator size={18} className="text-slate-400" />
           </div>
 
-          {/* Fixed Pricing Tiers */}
+          {/* Pricing Tier Cards */}
           <div className="grid grid-cols-3 gap-3">
             <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-3 text-center">
               <div className="text-[10px] font-extrabold uppercase text-sky-800">Class 1 – 5</div>
               <div className="text-lg font-black text-sky-950 mt-0.5">₹150</div>
-              <div className="text-[10px] font-semibold text-sky-700">per lead unlock</div>
+              <div className="text-[10px] font-semibold text-sky-700">per lead</div>
             </div>
             <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 text-center">
               <div className="text-[10px] font-extrabold uppercase text-indigo-800">Class 6 – 8</div>
               <div className="text-lg font-black text-indigo-950 mt-0.5">₹250</div>
-              <div className="text-[10px] font-semibold text-indigo-700">per lead unlock</div>
+              <div className="text-[10px] font-semibold text-indigo-700">per lead</div>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-center">
               <div className="text-[10px] font-extrabold uppercase text-emerald-800">Class 9 – 12</div>
               <div className="text-lg font-black text-emerald-950 mt-0.5">₹450</div>
-              <div className="text-[10px] font-semibold text-emerald-700">per lead unlock</div>
+              <div className="text-[10px] font-semibold text-emerald-700">per lead</div>
             </div>
           </div>
 
-          {/* Interactive Sliders */}
+          {/* Sliders */}
           <div className="space-y-3.5 pt-1">
             <div>
               <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                <span>Class 1–5 Unlocks (₹150/lead)</span>
+                <span>Class 1–5 Unlocks (₹150)</span>
                 <span className="font-black text-sky-700">
                   {c1to5Leads} leads = {INR(calcStats.rev1to5)}
                 </span>
@@ -700,7 +813,7 @@ export function InvestorDashboardClient() {
               <input
                 type="range"
                 min={0}
-                max={500}
+                max={600}
                 step={10}
                 value={c1to5Leads}
                 onChange={(e) => setC1to5Leads(Number(e.target.value))}
@@ -710,7 +823,7 @@ export function InvestorDashboardClient() {
 
             <div>
               <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                <span>Class 6–8 Unlocks (₹250/lead)</span>
+                <span>Class 6–8 Unlocks (₹250)</span>
                 <span className="font-black text-indigo-700">
                   {c6to8Leads} leads = {INR(calcStats.rev6to8)}
                 </span>
@@ -718,7 +831,7 @@ export function InvestorDashboardClient() {
               <input
                 type="range"
                 min={0}
-                max={500}
+                max={600}
                 step={10}
                 value={c6to8Leads}
                 onChange={(e) => setC6to8Leads(Number(e.target.value))}
@@ -728,7 +841,7 @@ export function InvestorDashboardClient() {
 
             <div>
               <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                <span>Class 9–12 Unlocks (₹450/lead)</span>
+                <span>Class 9–12 Unlocks (₹450)</span>
                 <span className="font-black text-emerald-700">
                   {c9to12Leads} leads = {INR(calcStats.rev9to12)}
                 </span>
@@ -736,7 +849,7 @@ export function InvestorDashboardClient() {
               <input
                 type="range"
                 min={0}
-                max={500}
+                max={600}
                 step={10}
                 value={c9to12Leads}
                 onChange={(e) => setC9to12Leads(Number(e.target.value))}
@@ -745,69 +858,124 @@ export function InvestorDashboardClient() {
             </div>
           </div>
 
-          {/* Calculator Output Box */}
-          <div className="rounded-2xl bg-[#0F2540] text-white p-4 grid grid-cols-2 gap-4">
+          {/* Planner Output */}
+          <div className="rounded-2xl bg-[#0F2540] text-white p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                Tiered Monthly Projection
+                Projected Sales
               </div>
-              <div className="text-xl font-black text-emerald-300 mt-0.5">
+              <div className="text-lg font-black text-emerald-300 mt-0.5">
                 {INR(calcStats.tieredRevenue)}
               </div>
-              <div className="text-[11px] text-slate-300 font-semibold mt-0.5">
-                {calcStats.totalCount} leads • Avg ₹{calcStats.blendedPerLead}/lead
+              <div className="text-[10px] text-slate-300 font-semibold">
+                {calcStats.totalCount} leads (₹{calcStats.blendedPerLead}/lead)
               </div>
             </div>
-            <div className="border-l border-white/15 pl-4">
+            <div className="sm:border-l border-white/15 sm:pl-3">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                At ₹350 Benchmark Avg
+                @ ₹350 Benchmark
               </div>
-              <div className="text-xl font-black text-white mt-0.5">
+              <div className="text-lg font-black text-white mt-0.5">
                 {INR(calcStats.avgBlendedRevenue)}
               </div>
-              <div className="text-[11px] text-emerald-300 font-semibold mt-0.5 flex items-center gap-1">
-                <TrendingUp size={12} />
-                Annualized: {INR(calcStats.avgBlendedRevenue * 12)}
+              <div className="text-[10px] text-slate-300 font-semibold">
+                {INR(calcStats.avgBlendedRevenue * 12)} / yr run-rate
+              </div>
+            </div>
+            <div className="sm:border-l border-white/15 sm:pl-3">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                Est. Monthly Net
+              </div>
+              <div
+                className={`text-lg font-black mt-0.5 ${
+                  calcStats.projectedNet >= 0 ? "text-emerald-300" : "text-rose-300"
+                }`}
+              >
+                {calcStats.projectedNet >= 0
+                  ? `+${INR(calcStats.projectedNet)}`
+                  : INR(calcStats.projectedNet)}
+              </div>
+              <div className="text-[10px] text-slate-300 font-semibold">
+                vs ~{INR(calcStats.fixedMonthlyBurn)} burn
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* ── LEADS UNLOCKED BAR CHART ── */}
-      <div className="rounded-3xl bg-white border border-slate-200 p-6 shadow-xs">
-        <div className="mb-4">
-          <h2 className="text-base font-black text-[#0F2540]">
-            Monthly Leads Unlocked Volume (Aug – Nov 2026)
-          </h2>
-          <p className="text-xs text-slate-500 font-medium">
-            Steady ramp from 132 unlocks in August to 527 unlocks in October
-          </p>
+      {/* ── MONTHLY NET P&L & LEADS UNLOCKED BAR CHART ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="rounded-3xl bg-white border border-slate-200 p-6 shadow-xs">
+          <div className="mb-4">
+            <h2 className="text-base font-black text-[#0F2540]">Monthly Leads Unlocked Volume</h2>
+            <p className="text-xs text-slate-500 font-medium">
+              Derived @ ₹350 avg per unlock across Aug – Nov
+            </p>
+          </div>
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={MONTHLY_DATA} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="month" tick={{ fontSize: 12, fontWeight: 700, fill: "#475569" }} />
+                <YAxis tick={{ fontSize: 11, fontWeight: 600, fill: "#64748B" }} />
+                <Tooltip
+                  formatter={(value: any) => [`${value} leads`, "Unlocked"]}
+                  contentStyle={{
+                    borderRadius: "12px",
+                    border: "1px solid #E2E8F0",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                  }}
+                />
+                <Bar
+                  dataKey="leadsUnlocked"
+                  name="Leads Unlocked"
+                  fill="#7C3AED"
+                  radius={[10, 10, 0, 0]}
+                  barSize={44}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
-        <div className="h-56 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={MONTHLY_DATA} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-              <XAxis dataKey="month" tick={{ fontSize: 12, fontWeight: 700, fill: "#475569" }} />
-              <YAxis tick={{ fontSize: 11, fontWeight: 600, fill: "#64748B" }} />
-              <Tooltip
-                formatter={(value: any) => [`${value} leads`, "Unlocked"]}
-                contentStyle={{
-                  borderRadius: "12px",
-                  border: "1px solid #E2E8F0",
-                  fontSize: "12px",
-                  fontWeight: 700,
-                }}
-              />
-              <Bar
-                dataKey="leadsUnlocked"
-                name="Leads Unlocked"
-                fill="#7C3AED"
-                radius={[10, 10, 0, 0]}
-                barSize={48}
-              />
-            </BarChart>
-          </ResponsiveContainer>
+
+        <div className="rounded-3xl bg-white border border-slate-200 p-6 shadow-xs">
+          <div className="mb-4">
+            <h2 className="text-base font-black text-[#0F2540]">Monthly Net Profit / Loss</h2>
+            <p className="text-xs text-slate-500 font-medium">
+              Moved from -₹65.5k in Aug to +₹61.1k in Oct &amp; +₹21.3k in Nov
+            </p>
+          </div>
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={MONTHLY_DATA} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="month" tick={{ fontSize: 12, fontWeight: 700, fill: "#475569" }} />
+                <YAxis
+                  tick={{ fontSize: 11, fontWeight: 600, fill: "#64748B" }}
+                  tickFormatter={(v) => `₹${Math.round(v / 1000)}k`}
+                />
+                <ReferenceLine y={0} stroke="#94A3B8" strokeWidth={1.5} />
+                <Tooltip
+                  formatter={(value: any) => [INR(Number(value)), "Net P&L"]}
+                  contentStyle={{
+                    borderRadius: "12px",
+                    border: "1px solid #E2E8F0",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                  }}
+                />
+                <Bar dataKey="netPnL" name="Net P&L" radius={[8, 8, 8, 8]} barSize={44}>
+                  {MONTHLY_DATA.map((entry) => (
+                    <Cell
+                      key={entry.key}
+                      fill={entry.netPnL >= 0 ? "#10B981" : "#F43F5E"}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { InvestorDashboardClient } from "@/components/admin/InvestorDashboardClient";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Investor Dashboard — Admin" };
+export const metadata = { title: "Business & P&L Overview — Admin" };
 
 export default async function AdminInvestorDashboardPage() {
   const session = await auth();
@@ -16,9 +16,9 @@ export default async function AdminInvestorDashboardPage() {
   return (
     <div className="space-y-6">
       <AdminPageHeader
-        eyebrow="Executive Deck"
-        title="Investor & Executive Dashboard"
-        description="Coin-based revenue (without commission), 28,000+ tutor database, acquisition channels, unit economics & P&L"
+        eyebrow="Owner Finance & Planning"
+        title="Business & P&L Overview"
+        description="Track coin sales (excl. commission), tutor supply, channel CAC, monthly lead unlocks, and operating burn to plan growth"
       />
       <InvestorDashboardClient />
     </div>

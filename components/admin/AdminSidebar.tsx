@@ -85,6 +85,7 @@ export function AdminSidebar({
   const commandCenter: NavItem[] = [
     { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/admin/analytics", label: "Analytics", icon: BarChart3 },
+    { href: "/admin/investor", label: "Investor Dashboard", icon: TrendingUp, superAdminOnly: true },
     { href: "/admin/users", label: "User Directory", icon: Users },
     { href: "/admin/kyc", label: "KYC Queue", icon: ShieldCheck, badge: kycPendingCount },
   ];
